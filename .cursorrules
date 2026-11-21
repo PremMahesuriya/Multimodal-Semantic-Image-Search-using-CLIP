@@ -1,0 +1,93 @@
+# Cursor Rules — Semantic Image Search (CLIP)
+
+## Project overview
+Self-hosted web app that searches a local image collection with natural-language queries.
+- Backend: Python 3.11, FastAPI, Pydantic v2, SQLite, open_clip (PyTorch), NumPy, Pillow.
+- Frontend: React 18, Vite, TypeScript (strict), Tailwind CSS, TanStack Query.
+- Docs are the source of truth: `PRD.md` (what/why), `architecture.md` (how), `design.md` (UI), `phases.md` (order of work).
+
+## Before you write code
+1. Read `phases.md` and work only on the **current phase**. Do not implement later-phase features early.
+2. Check `architecture.md` for the data model, API contract, and file layout before creating or moving files.
+3. If a request conflicts with the docs, say so and propose a doc update instead of silently diverging.
+4. Ask before adding any new dependency. State why the stdlib or an existing dependency is not enough.
+5. Prefer the smallest change that solves the problem. No drive-by refactors.
+
+## Response format when proposing changes to project code
+- Give the exact file path.
+- Give the line number(s) to change.
+- Show the full changed code (not a partial snippet or a diff with "...").
+
+## Repository layout (do not deviate without updating architecture.md)
+- `backend/app/` — `main.py`, `config.py`, `schemas.py`, `db.py`, `embedding.py`, `index.py`, `ingest.py`, `search.py`, `thumbs.py`, `routes/`
+- `backend/eval/` — `queries.json`, `run_eval.py`
+- `backend/tests/`
+- `frontend/src/` — `api/`, `components/`, `hooks/`, `pages/`, `lib/`
+- `data/` is gitignored (SQLite DB, thumbnails). Never commit it. Never commit model weights or user images.
+
+## Python rules (backend)
+- Type-hint everything; code must pass `mypy --strict` on `app/` where practical.
+- Use Pydantic models in `schemas.py` for every request/response. No ad-hoc dicts across the API boundary.
+- All configuration comes from `config.py` (pydantic-settings). Never hardcode paths, model names, or thresholds elsewhere.
+- No module-level mutable globals except the explicitly managed singletons (Embedder, VectorIndex) created in FastAPI `lifespan`.
+- The model is loaded once at startup. Never load a model inside a request handler.
+- Run blocking work (encode, DB scans) via `run_in_threadpool`; never block the event loop.
+- Use `torch.inference_mode()` for all inference.
+- Always L2-normalise embeddings (text and image) before storing or comparing. Dot product must equal cosine similarity.
+- Every stored vector carries a `model_id`. Search only against vectors for the active `model_id`. Never mix models in one index.
+- Identify images by content hash (SHA-256), not by path. Paths can change.
+- Serve images **by ID only**. Never accept a filesystem path from the client. Resolve paths and assert they stay under `LIBRARY_DIR`.
+- Never modify or delete files in `LIBRARY_DIR`. It is read-only by design.
+- Ingestion must be per-file fault tolerant: catch exceptions per file, record them in `ingest_errors`, continue.
+- Image decoding checklist: `ImageOps.exif_transpose`, convert to RGB, handle transparency by compositing on white.
+- Use `logging` (not `print`). Log counts and timings; do not log full user queries at INFO.
+- SQL: parameterised queries only. No string-formatted SQL.
+- Use `pathlib.Path`, not string path concatenation.
+- Keep functions small and single-purpose. Raise typed exceptions; convert to the standard error shape at the route layer.
+
+## API rules
+- Contract lives in `architecture.md` §6. Error shape: `{ "error": { "code": str, "message": str } }`.
+- `score` is cosine similarity, not a probability. Never present it to users as a percentage or confidence.
+- Validate inputs: `q` is 1–300 chars; `k` is 1–`MAX_K`.
+- Changing a response field requires updating `schemas.py`, `frontend/src/api/types.ts`, and `architecture.md` together.
+
+## Frontend rules
+- TypeScript `strict: true`. No `any`; use `unknown` and narrow.
+- Function components and hooks only.
+- All network calls go through `src/api/client.ts`. No `fetch` inside components.
+- Server data is managed by TanStack Query, never copied into `useState`.
+- The URL (`?q=`) is the source of truth for the current query.
+- Use Tailwind utility classes with the design tokens from `design.md` §8. No inline hex colours.
+- Cards are `<button>` elements, not clickable `div`s. Maintain focus management in the lightbox and keyboard shortcuts per `design.md` §7.
+- Always reserve image space using `aspect-ratio` from API `width`/`height`; use `loading="lazy"`.
+- Respect `prefers-reduced-motion` and `prefers-color-scheme`.
+- Do not add a UI component library. Keep the bundle lean.
+
+## Retrieval quality rules
+- Any change that can affect ranking (model, preprocessing, thresholds, fusion) must report `backend/eval/run_eval.py` numbers before and after, appended to `docs/eval-results.md`.
+- Do not hardcode a score threshold from intuition. Calibrate it from the eval set.
+- Changing the model means re-embedding under a new `model_id`. Never overwrite vectors from another model.
+- Known CLIP weaknesses (negation, counting, text-in-image, centre-crop loss on panoramas, 77-token limit): do not "fix" them with hacks in the query path. Record them and address in the designated phase.
+
+## Testing
+- Backend: `pytest`. Required tests: index search vs. brute-force reference, path-safety, ingest on a small fixture folder, API contract shape.
+- Frontend: Vitest + React Testing Library for components with logic (SearchBar, Lightbox, states).
+- New behaviour ships with tests. Bug fixes ship with a regression test.
+- Tests must not download large models; use a tiny fake embedder in unit tests and keep real-model tests behind a marker (`@pytest.mark.slow`).
+
+## Security and privacy
+- Bind the server to `127.0.0.1` by default. No wildcard CORS.
+- No telemetry and no outbound network calls at runtime (model download at setup is the only exception).
+- Never log or commit secrets, absolute personal paths, or user images.
+
+## Style
+- Python: `ruff` for lint + format, line length 100.
+- TypeScript: ESLint + Prettier, 2-space indent.
+- Commit messages: imperative mood, scoped (`backend: add NumpyIndex`, `frontend: lightbox keyboard nav`).
+- Comments explain *why*, not *what*. Remove dead code instead of commenting it out.
+
+## Do NOT
+- Do not implement face recognition, image generation, or cloud sync (see PRD non-goals).
+- Do not switch to a hosted vector DB or embedding API without an explicit decision recorded in `architecture.md` §7.
+- Do not skip the eval gate in `phases.md` to "get to the UI faster".
+- Do not duplicate or move original images into the app's data directory.

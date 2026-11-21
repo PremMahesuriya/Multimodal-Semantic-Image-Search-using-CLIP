@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  /* Clean, Matte, Non-Radiant Light Palette (100% Light Mode Only) */
+  --bg: #f9fafb;
+  --surface: #ffffff;
+  --surface-raised: #f3f4f6;
+  --surface-overlay: rgba(249, 250, 251, 0.92);
+  --text: #111827;
+  --text-muted: #4b5563;
+  --text-dim: #9ca3af;
+  --border: #e5e7eb;
+  --border-subtle: #f3f4f6;
+  --accent: #111827;
+  --accent-hover: #1f2937;
+  --accent-subtle: #f3f4f6;
+  --accent-border: #d1d5db;
+  --accent-contrast: #ffffff;
+  --badge-bg: #f3f4f6;
+  --badge-text: #374151;
+  --badge-border: #e5e7eb;
+  --success: #166534;
+  --success-subtle: #f0fdf4;
+  --success-border: #bbf7d0;
+  --danger: #991b1b;
+  --danger-subtle: #fef2f2;
+  --danger-border: #fecaca;
+  --radius: 8px;
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.06), 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --shadow-modal: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tasteful keyboard shortcut badges */
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.14s ease-out forwards;
+}
