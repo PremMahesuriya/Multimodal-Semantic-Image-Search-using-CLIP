@@ -78,11 +78,11 @@ export const IndexStatusPill: React.FC<IndexStatusPillProps> = ({ devMode }) => 
         </span>
       )}
 
-      <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg text-xs bg-white border border-gray-200 text-gray-600 shadow-xs select-none">
+      <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg text-xs bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)] shadow-xs select-none">
         {isRunning ? (
           <>
-            <RefreshCw className="w-3 h-3 text-gray-900 animate-spin" />
-            <span className="font-medium text-gray-900">
+            <RefreshCw className="w-3 h-3 text-[var(--accent-blue)] animate-spin" />
+            <span className="font-medium text-[var(--text-primary)]">
               {ingestStatus?.total && ingestStatus.total > 0
                 ? `Indexing ${ingestStatus.scanned}/${ingestStatus.total}`
                 : 'Indexing...'}
@@ -90,16 +90,16 @@ export const IndexStatusPill: React.FC<IndexStatusPillProps> = ({ devMode }) => 
           </>
         ) : (
           <>
-            <span className="w-1.5 h-1.5 rounded-full bg-green-600"></span>
-            <Database className="w-3 h-3 text-gray-400" />
-            <span className="font-medium text-gray-900">{count.toLocaleString()}</span>
-            <span className="hidden sm:inline">images</span>
+            <span className="w-2 h-2 rounded-full bg-[var(--success-green)] shadow-xs"></span>
+            <Database className="w-3 h-3 text-[var(--text-secondary)]" />
+            <span className="font-semibold text-[var(--text-primary)]">{count.toLocaleString()}</span>
+            <span className="hidden sm:inline text-[var(--text-secondary)]">images</span>
 
             <button
               type="button"
               onClick={handleReindex}
               disabled={isTriggering || isRunning}
-              className="ml-0.5 p-1 rounded hover:text-gray-900 hover:bg-gray-100 transition-colors text-gray-400 cursor-pointer"
+              className="ml-0.5 p-1 rounded hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors text-[var(--text-secondary)] cursor-pointer"
               title="Rescan library for changes"
             >
               <RefreshCw className={`w-3 h-3 ${isTriggering ? 'animate-spin' : ''}`} />
@@ -108,7 +108,7 @@ export const IndexStatusPill: React.FC<IndexStatusPillProps> = ({ devMode }) => 
         )}
 
         {devMode && (
-          <span className="hidden md:flex items-center gap-1 border-l border-gray-200 pl-2 text-gray-400 font-mono text-[11px]">
+          <span className="hidden md:flex items-center gap-1 border-l border-[var(--border-color)] pl-2 text-[var(--text-dim)] font-mono text-[11px]">
             <Cpu className="w-3 h-3" />
             {modelId}
           </span>

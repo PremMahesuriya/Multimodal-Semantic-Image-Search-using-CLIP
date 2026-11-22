@@ -1,42 +1,52 @@
 @import "tailwindcss";
 
 :root {
-  /* Clean, Matte, Non-Radiant Light Palette (100% Light Mode Only) */
-  --bg: #f9fafb;
-  --surface: #ffffff;
-  --surface-raised: #f3f4f6;
-  --surface-overlay: rgba(249, 250, 251, 0.92);
-  --text: #111827;
-  --text-muted: #4b5563;
-  --text-dim: #9ca3af;
-  --border: #e5e7eb;
-  --border-subtle: #f3f4f6;
-  --accent: #111827;
-  --accent-hover: #1f2937;
-  --accent-subtle: #f3f4f6;
-  --accent-border: #d1d5db;
-  --accent-contrast: #ffffff;
-  --badge-bg: #f3f4f6;
+  /* "The Digital Lightbox" Design System */
+  --bg-main: #F9FAFB;        /* White Smoke canvas */
+  --bg-card: #FFFFFF;        /* Pure White card surface */
+  --text-primary: #111827;   /* Charcoal primary text */
+  --text-secondary: #6B7280; /* Slate Gray helper & secondary text */
+  --text-dim: #9CA3AF;       /* Muted tertiary text */
+  --accent-blue: #2563EB;    /* Azure Blue action & active state */
+  --accent-blue-hover: #1D4ED8;
+  --accent-blue-subtle: #EFF6FF;
+  --accent-blue-ring: rgba(37, 99, 235, 0.2);
+  --border-color: #E5E7EB;   /* Light gray borders */
+  --border-subtle: #F3F4F6;
+  --success-green: #10B981;  /* Emerald Green status indicator */
+  --surface-raised: #F3F4F6; /* Light gray for tags/badges */
+  --surface-overlay: rgba(249, 250, 251, 0.94);
+
+  /* Semantic Theme Aliases */
+  --bg: var(--bg-main);
+  --surface: var(--bg-card);
+  --text: var(--text-primary);
+  --text-muted: var(--text-secondary);
+  --border: var(--border-color);
+  --accent: var(--accent-blue);
+  --success: var(--success-green);
+  --badge-bg: #F3F4F6;
   --badge-text: #374151;
-  --badge-border: #e5e7eb;
-  --success: #166534;
-  --success-subtle: #f0fdf4;
-  --success-border: #bbf7d0;
-  --danger: #991b1b;
-  --danger-subtle: #fef2f2;
-  --danger-border: #fecaca;
-  --radius: 8px;
+  --badge-border: #E5E7EB;
+  --danger: #DC2626;
+  --danger-subtle: #FEF2F2;
+  --danger-border: #FECACA;
+  --radius: 10px;
   --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
-  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.06), 0 1px 2px 0 rgba(0, 0, 0, 0.04);
-  --shadow-modal: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+  --shadow-float: 0 10px 25px -5px rgba(0, 0, 0, 0.06), 0 4px 6px -4px rgba(0, 0, 0, 0.03);
+  --shadow-modal: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: 'Fira Code', 'Roboto Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -46,14 +56,96 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1;
   padding: 2px 5px;
   border-radius: 4px;
   background-color: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+/* The Search Bar (Hero Element) */
+.search-bar-container {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-float);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-bar-container:focus-within {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px var(--accent-blue-ring), 0 12px 28px -5px rgba(0, 0, 0, 0.08);
+}
+
+.search-input {
+  font-family: var(--font-ui);
+}
+
+.search-input::placeholder {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+/* Filter Buttons */
+.filter-btn {
+  background-color: transparent;
+  color: var(--text-secondary);
+  border-radius: 0.5rem;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+}
+
+.filter-btn:hover {
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.filter-btn.active {
+  background-color: var(--accent-blue);
+  color: #FFFFFF;
+  font-weight: 500;
+  border-color: var(--accent-blue);
+  box-shadow: 0 1px 2px 0 rgba(37, 99, 235, 0.2);
+}
+
+/* Keyword & Category Cards */
+.keyword-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.keyword-card:hover {
+  border-color: #D1D5DB;
+}
+
+.keyword-tag {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+  border-radius: 9999px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.keyword-tag:hover {
+  background-color: var(--accent-blue);
+  color: #FFFFFF;
+  border-color: var(--accent-blue);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px 0 rgba(37, 99, 235, 0.2);
 }
 
 /* Custom scrollbars */
@@ -67,12 +159,12 @@ kbd {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: #D1D5DB;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: #9CA3AF;
 }
 
 @keyframes fadeIn {

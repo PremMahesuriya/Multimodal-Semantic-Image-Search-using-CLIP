@@ -62,23 +62,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
 
   return (
     <div
-      className={`w-full flex flex-wrap items-center justify-between gap-2.5 py-2 px-3 rounded-xl bg-white border border-gray-200 text-xs select-none shadow-xs ${className}`}
+      className={`w-full flex flex-wrap items-center justify-between gap-2.5 py-1.5 text-xs select-none ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         {/* Section Label */}
-        <div className="flex items-center gap-1.5 text-gray-500 font-medium pr-1">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-gray-400" />
+        <div className="flex items-center gap-1.5 text-[var(--text-secondary)] font-medium pr-1">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-dim)]" />
           <span className="hidden sm:inline">Filters</span>
           {activeCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-gray-900 text-white text-[10px] font-semibold">
+            <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-blue)] text-white text-[10px] font-semibold">
               {activeCount}
             </span>
           )}
         </div>
 
         {/* Collection Segmented Control */}
-        <div className="flex items-center p-0.5 rounded-lg bg-gray-100 border border-gray-200">
-          <div className="px-1.5 text-gray-400 hidden md:flex items-center">
+        <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] shadow-xs">
+          <div className="px-1.5 text-[var(--text-dim)] hidden md:flex items-center">
             <Folder className="w-3 h-3" />
           </div>
           {FOLDERS.map((f) => {
@@ -88,10 +88,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
                 key={f.id}
                 type="button"
                 onClick={() => handleFolderChange(f.id)}
-                className={`px-2.5 py-1 rounded-md transition-colors font-medium text-xs cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md transition-all font-medium text-xs cursor-pointer ${
                   isSelected
-                    ? 'bg-white text-gray-900 shadow-xs font-semibold'
-                    : 'text-gray-600 hover:text-gray-900'
+                    ? 'bg-[var(--accent-blue)] text-white shadow-xs font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
                 }`}
               >
                 {f.label}
@@ -101,7 +101,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
         </div>
 
         {/* Orientation Segmented Control */}
-        <div className="flex items-center p-0.5 rounded-lg bg-gray-100 border border-gray-200">
+        <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] shadow-xs">
           {ORIENTATIONS.map((o) => {
             const Icon = o.icon;
             const isSelected = activeOrientation === o.id;
@@ -110,10 +110,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
                 key={o.id}
                 type="button"
                 onClick={() => handleOrientationChange(o.id)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors font-medium text-xs cursor-pointer ${
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all font-medium text-xs cursor-pointer ${
                   isSelected
-                    ? 'bg-white text-gray-900 shadow-xs font-semibold'
-                    : 'text-gray-600 hover:text-gray-900'
+                    ? 'bg-[var(--accent-blue)] text-white shadow-xs font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
                 }`}
                 title={o.label}
               >
@@ -128,10 +128,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
         <button
           type="button"
           onClick={handleToggleHD}
-          className={`px-2.5 py-1 rounded-lg border transition-colors font-medium text-xs cursor-pointer ${
+          className={`px-2.5 py-1 rounded-lg border transition-all font-medium text-xs cursor-pointer shadow-xs ${
             isHD
-              ? 'bg-gray-900 border-gray-900 text-white font-semibold'
-              : 'border-gray-200 text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+              ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white font-semibold'
+              : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
           }`}
         >
           HD+ (≥1000px)
@@ -141,7 +141,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
       {/* Right side: Count and Reset button */}
       <div className="flex items-center gap-2.5 ml-auto">
         {typeof resultCount === 'number' && (
-          <span className="text-gray-400 text-[11px] font-mono">
+          <span className="text-[var(--text-dim)] text-[11px] font-mono">
             {resultCount} {resultCount === 1 ? 'item' : 'items'}
           </span>
         )}
@@ -149,7 +149,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, resultC
           <button
             type="button"
             onClick={handleReset}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-gray-500 hover:text-red-700 hover:bg-red-50 transition-colors text-xs font-medium cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:text-red-700 hover:bg-red-50 transition-colors text-xs font-medium cursor-pointer"
             title="Reset active filters"
           >
             <RotateCcw className="w-3 h-3" />

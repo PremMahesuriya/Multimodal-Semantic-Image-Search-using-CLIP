@@ -41,14 +41,14 @@ export const ResultMeta: React.FC<ResultMetaProps> = ({
       </div>
 
       {onViewModeChange && (
-        <div className="flex items-center p-0.5 rounded-lg bg-gray-100 border border-gray-200">
+        <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] shadow-xs">
           <button
             type="button"
             onClick={() => onViewModeChange('comfortable')}
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
+            className={`p-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'comfortable'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-400 hover:text-gray-900'
+                ? 'bg-[var(--accent-blue)] text-white shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
             }`}
             title="Gallery Grid (1)"
           >
@@ -57,10 +57,10 @@ export const ResultMeta: React.FC<ResultMetaProps> = ({
           <button
             type="button"
             onClick={() => onViewModeChange('compact')}
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
+            className={`p-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'compact'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-400 hover:text-gray-900'
+                ? 'bg-[var(--accent-blue)] text-white shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
             }`}
             title="Compact Tiles (2)"
           >
@@ -69,10 +69,10 @@ export const ResultMeta: React.FC<ResultMetaProps> = ({
           <button
             type="button"
             onClick={() => onViewModeChange('list')}
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
+            className={`p-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'list'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-400 hover:text-gray-900'
+                ? 'bg-[var(--accent-blue)] text-white shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)]'
             }`}
             title="List Details (3)"
           >

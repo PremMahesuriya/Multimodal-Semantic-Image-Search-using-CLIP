@@ -176,7 +176,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
         }
       }}
       aria-label={`View ${item.filename}`}
-      className="group relative flex flex-col w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-gray-400 transition-all hover:border-gray-400 hover:shadow-card select-none"
+      className="group relative flex flex-col w-full overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue-ring)] transition-all hover:border-[var(--accent-blue)] hover:shadow-card select-none"
     >
       {/* Image Preview Container (Zero dark gradient overlay!) */}
       <div
@@ -197,12 +197,12 @@ export const ImageCard: React.FC<ImageCardProps> = ({
         {/* Clean Matte Top Badges */}
         <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-none">
           {item.match_type === 'exact_text' && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/90 text-gray-800 border border-gray-300 shadow-xs">
-              <FileText className="w-2.5 h-2.5 text-gray-600" /> Text Match
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/95 text-[var(--text-primary)] border border-[var(--border-color)] shadow-xs">
+              <FileText className="w-2.5 h-2.5 text-[var(--accent-blue)]" /> Text Match
             </span>
           )}
           {item.match_type === 'hybrid' && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/90 text-gray-800 border border-gray-300 shadow-xs">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/95 text-[var(--text-primary)] border border-[var(--border-color)] shadow-xs">
               Hybrid
             </span>
           )}
@@ -211,7 +211,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
         {/* Top Right: Rating / Dev Score Indicator */}
         <div className="absolute top-2 right-2 flex items-center gap-1 pointer-events-none">
           {rating === 1 && (
-            <span className="p-1 rounded-md bg-[var(--success)] text-white shadow-xs">
+            <span className="p-1 rounded-md bg-[var(--success-green)] text-white shadow-xs">
               <ThumbsUp className="w-2.5 h-2.5" />
             </span>
           )}
@@ -221,7 +221,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
             </span>
           )}
           {devMode && (
-            <span className="px-1.5 py-0.5 rounded-md bg-white/95 text-gray-800 font-mono text-[10px] font-medium border border-gray-300 shadow-xs">
+            <span className="px-1.5 py-0.5 rounded-md bg-white/95 text-[var(--text-primary)] font-mono text-[10px] font-medium border border-[var(--border-color)] shadow-xs">
               {matchPercent}%
             </span>
           )}
@@ -229,17 +229,17 @@ export const ImageCard: React.FC<ImageCardProps> = ({
 
         {/* Clean Matte Action Overlay on Hover */}
         <div
-          className="absolute inset-x-2 bottom-2 p-1.5 bg-white/95 rounded-lg border border-gray-200 shadow-xs opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-between"
+          className="absolute inset-x-2 bottom-2 p-1.5 bg-white/95 rounded-lg border border-[var(--border-color)] shadow-xs opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-between"
           onClick={(e) => e.stopPropagation()}
         >
           {onFindSimilar && (
             <button
               type="button"
               onClick={() => onFindSimilar(item.id)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-[11px] font-medium transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--surface-raised)] hover:bg-[var(--accent-blue)] hover:text-white text-[var(--text-primary)] text-[11px] font-medium transition-colors"
               title="Find visually similar images"
             >
-              <Layers className="w-3 h-3 text-gray-600" />
+              <Layers className="w-3 h-3 text-[var(--text-secondary)] group-hover/btn:text-white" />
               <span>Similar</span>
             </button>
           )}
@@ -250,7 +250,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
                 type="button"
                 onClick={() => onFeedback(item.id, rating === 1 ? 0 : 1)}
                 className={`p-1 rounded transition-colors ${
-                  rating === 1 ? 'text-[var(--success)] bg-green-50' : 'text-gray-500 hover:text-gray-800'
+                  rating === 1 ? 'text-[var(--success-green)] bg-green-50' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
                 title="Mark relevant"
               >
@@ -260,7 +260,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
                 type="button"
                 onClick={() => onFeedback(item.id, rating === -1 ? 0 : -1)}
                 className={`p-1 rounded transition-colors ${
-                  rating === -1 ? 'text-[var(--danger)] bg-red-50' : 'text-gray-500 hover:text-gray-800'
+                  rating === -1 ? 'text-[var(--danger)] bg-red-50' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
                 title="Mark not relevant"
               >
@@ -272,11 +272,11 @@ export const ImageCard: React.FC<ImageCardProps> = ({
       </div>
 
       {/* Card Footer with clean metadata */}
-      <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--surface)]">
-        <p className="text-xs font-medium text-[var(--text)] truncate" title={item.filename}>
+      <div className="px-3 py-2 border-t border-[var(--border-color)] bg-[var(--bg-card)]">
+        <p className="text-xs font-medium text-[var(--text-primary)] truncate" title={item.filename}>
           {item.filename}
         </p>
-        <div className="flex items-center justify-between mt-0.5 text-[11px] text-[var(--text-muted)]">
+        <div className="flex items-center justify-between mt-0.5 text-[11px] text-[var(--text-secondary)]">
           <span>{item.width} × {item.height}</span>
           {item.folder && (
             <span className="capitalize text-[var(--text-dim)] truncate max-w-[100px]">

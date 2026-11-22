@@ -57,16 +57,16 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   return (
     <form onSubmit={handleSubmit} role="search" className="w-full relative">
       <div
-        className={`flex items-center w-full rounded-xl border bg-white transition-all ${
-          isLarge ? 'px-4 py-3 text-base' : 'px-3.5 py-2 text-sm'
+        className={`search-bar-container flex items-center w-full transition-all ${
+          isLarge ? 'px-4 py-3.5 text-base rounded-2xl' : 'px-3.5 py-2 text-sm rounded-xl'
         } ${
           isTooLong
-            ? 'border-red-400 bg-red-50/50'
-            : 'border-gray-300 shadow-xs focus-within:border-gray-500 focus-within:ring-2 focus-within:ring-gray-200'
+            ? '!border-red-400 bg-red-50/50'
+            : ''
         }`}
       >
         <Search
-          className={`text-gray-400 flex-shrink-0 ${
+          className={`text-[var(--text-secondary)] flex-shrink-0 ${
             isLarge ? 'w-5 h-5 mr-3' : 'w-4 h-4 mr-2.5'
           }`}
         />
@@ -79,7 +79,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           autoFocus={autoFocus}
           maxLength={350}
           aria-label="Search images"
-          className="w-full bg-transparent text-gray-900 placeholder-gray-400 focus:outline-none"
+          className="search-input w-full bg-transparent text-[var(--text-primary)] focus:outline-none"
         />
 
         <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
@@ -89,7 +89,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                 type="button"
                 onClick={onClear}
                 aria-label="Clear search"
-                className="p-1 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
                 title="Clear input (Esc)"
               >
                 <X className="w-4 h-4" />
@@ -97,14 +97,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               <button
                 type="submit"
                 aria-label="Submit search"
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800 transition-colors shadow-xs cursor-pointer"
+                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue-hover)] transition-colors shadow-xs cursor-pointer"
                 title="Search (Enter)"
               >
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             </>
           ) : (
-            <div className="hidden sm:flex items-center select-none pointer-events-none">
+            <div className="hidden sm:flex items-center gap-1 select-none pointer-events-none">
               <kbd title="Press / to focus">/</kbd>
             </div>
           )}

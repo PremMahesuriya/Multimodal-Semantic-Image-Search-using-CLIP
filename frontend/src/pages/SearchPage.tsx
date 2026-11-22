@@ -245,16 +245,16 @@ export const SearchPage: React.FC = () => {
             onClick={handleClear}
             className="flex items-center gap-2.5 cursor-pointer select-none group flex-shrink-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center text-[var(--text)] group-hover:border-gray-400 transition-colors">
-              <Camera className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--surface-raised)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-primary)] group-hover:border-[var(--accent-blue)] transition-colors">
+              <Camera className="w-4 h-4 text-[var(--accent-blue)]" />
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-sm sm:text-base tracking-tight text-[var(--text)]">
+                <span className="font-semibold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                   ClipSearch
                 </span>
-                <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[10px] font-mono font-medium bg-[var(--surface-raised)] text-[var(--text-muted)] border border-[var(--border)]">
-                  Library
+                <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[10px] font-mono font-medium bg-blue-50 text-[var(--accent-blue)] border border-blue-200">
+                  10K+ Library
                 </span>
               </div>
             </div>
@@ -296,11 +296,11 @@ export const SearchPage: React.FC = () => {
           <div className="my-auto py-8 sm:py-12 flex flex-col items-center max-w-3xl mx-auto w-full">
             {/* Direct, Honest Headline */}
             <div className="text-center mb-6">
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text)] mb-2">
-                Local Image & Screenshot Search
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] mb-2">
+                Local Image & Visual Search
               </h1>
-              <p className="text-sm text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
-                Search local images by visual scene description, objects, or text visible in screenshots.
+              <p className="text-sm text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
+                Search over 10,000 local photographs, scenes, objects, and visual assets by natural language description.
               </p>
             </div>
 
@@ -313,7 +313,7 @@ export const SearchPage: React.FC = () => {
                 onClear={handleClear}
                 autoFocus={true}
                 size="lg"
-                placeholder="Search images or text on screen... (e.g., 'swi prolog code' or 'sunset beach')"
+                placeholder="(e.g., 'sunset over ocean', 'pink lotus in water', or 'people playing soccer')"
               />
             </div>
 
@@ -333,33 +333,33 @@ export const SearchPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleSearchSubmit('landscape')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-gray-600" />
+                <FolderOpen className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>Landscapes</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSearchSubmit('nature')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
               >
-                <Camera className="w-3.5 h-3.5 text-gray-600" />
-                <span>Nature & Wildlife</span>
+                <Camera className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                <span>Nature & Flowers</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSearchSubmit('city')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
               >
-                <Terminal className="w-3.5 h-3.5 text-gray-600" />
+                <Terminal className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>City & Architecture</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsUploadModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-gray-300 text-gray-900 hover:bg-gray-50 transition-colors shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-gray-700" />
+                <Upload className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
                 <span>Upload / Select Folder</span>
               </button>
             </div>
@@ -369,11 +369,11 @@ export const SearchPage: React.FC = () => {
               {SEARCH_CATEGORIES.map((cat) => (
                 <div
                   key={cat.name}
-                  className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xs"
+                  className="keyword-card"
                 >
                   <div className="flex items-center gap-2 mb-2.5">
                     {getCategoryIcon(cat.icon)}
-                    <h3 className="text-xs font-semibold text-[var(--text)] uppercase tracking-wider">
+                    <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                       {cat.name}
                     </h3>
                   </div>
@@ -383,7 +383,7 @@ export const SearchPage: React.FC = () => {
                         key={q}
                         type="button"
                         onClick={() => handleSearchSubmit(q)}
-                        className="px-2.5 py-1 rounded-md text-xs text-[var(--text-muted)] bg-[var(--surface-raised)] hover:text-[var(--text)] hover:bg-gray-200 transition-colors cursor-pointer"
+                        className="keyword-tag"
                       >
                         {q}
                       </button>
@@ -404,7 +404,7 @@ export const SearchPage: React.FC = () => {
                     key={example}
                     type="button"
                     onClick={() => handleSearchSubmit(example)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-normal bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-gray-400 transition-all shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:border-[var(--accent-blue)] hover:bg-blue-50/40 transition-all shadow-xs cursor-pointer"
                   >
                     <span>"{example}"</span>
                     <ArrowRight className="w-2.5 h-2.5 text-[var(--text-dim)]" />
