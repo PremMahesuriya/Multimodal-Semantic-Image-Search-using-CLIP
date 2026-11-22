@@ -10,9 +10,10 @@ interface FilterBarProps {
 }
 
 const FOLDERS = [
-  { id: '', label: 'All' },
+  { id: '', label: 'All (10K+)' },
+  { id: 'coco', label: 'COCO Dataset' },
   { id: 'photos', label: 'Curated Photos' },
-  { id: 'coco', label: 'COCO' },
+  { id: 'nature', label: 'Nature Collection' },
   { id: 'uploads', label: 'Uploads' },
 ];
 
