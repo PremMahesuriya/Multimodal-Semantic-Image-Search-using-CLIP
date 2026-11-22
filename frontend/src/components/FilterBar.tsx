@@ -11,9 +11,9 @@ interface FilterBarProps {
 
 const FOLDERS = [
   { id: '', label: 'All' },
-  { id: 'screenshots', label: 'Screenshots' },
-  { id: 'photos', label: 'Photos' },
+  { id: 'photos', label: 'Curated Photos' },
   { id: 'coco', label: 'COCO' },
+  { id: 'uploads', label: 'Uploads' },
 ];
 
 const ORIENTATIONS: { id: '' | 'landscape' | 'portrait' | 'square'; label: string; icon: React.FC<{ className?: string }> }[] = [

@@ -332,27 +332,27 @@ export const SearchPage: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => handleSearchSubmit('screenshot')}
+                onClick={() => handleSearchSubmit('landscape')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
               >
                 <FolderOpen className="w-3.5 h-3.5 text-gray-600" />
-                <span>All Screenshots</span>
+                <span>Landscapes</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleSearchSubmit('photo')}
+                onClick={() => handleSearchSubmit('nature')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5 text-gray-600" />
-                <span>Photos</span>
+                <span>Nature & Wildlife</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleSearchSubmit('code')}
+                onClick={() => handleSearchSubmit('city')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shadow-xs cursor-pointer"
               >
                 <Terminal className="w-3.5 h-3.5 text-gray-600" />
-                <span>Code & Terminals</span>
+                <span>City & Architecture</span>
               </button>
               <button
                 type="button"

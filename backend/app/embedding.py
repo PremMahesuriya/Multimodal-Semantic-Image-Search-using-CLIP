@@ -1,5 +1,6 @@
 from collections.abc import Callable
 import logging
+import re
 import numpy as np
 import open_clip
 from PIL import Image
@@ -52,6 +53,68 @@ class Embedder:
     @property
     def dim(self) -> int:
         return self._dim
+
+    @staticmethod
+    def _clean_query_text(raw_query: str) -> tuple[str, str]:
+        """Cleans and isolates core visual concepts from a user natural language query."""
+        q = raw_query.strip().lower()
+        # Strip extraneous surrounding punctuation
+        q = re.sub(r'^[,\.\?!;:"\']+|[,\.\?!;:"\']+$', '', q).strip()
+
+        # Strip common search intent prefixes
+        prefixes = [
+            "show me photos of ", "show me pictures of ", "show me a photo of ",
+            "show me an image of ", "show me images of ", "show me ",
+            "find photos of ", "find pictures of ", "find a photo of ",
+            "find an image of ", "find images of ", "find ",
+            "photo of ", "photos of ", "photograph of ", "photographs of ",
+            "picture of ", "pictures of ", "image of ", "images of ",
+        ]
+        cleaned = q
+        for p in prefixes:
+            if cleaned.startswith(p):
+                cleaned = cleaned[len(p):].strip()
+                break
+
+        # Core noun phrase without leading articles
+        core = cleaned
+        for art in ["a ", "an ", "the "]:
+            if core.startswith(art):
+                core = core[len(art):].strip()
+                break
+
+        return cleaned, core
+
+    def encode_query(self, query: str) -> np.ndarray:
+        """Encodes a user natural language search query using prompt ensembling.
+
+        Averages L2-normalized embeddings of diverse visual prompt templates (e.g.,
+        'a photo of ...', 'a picture of ...') to bridge domain shift between user text
+        and photographic image features, returning a unit float32 vector of shape (dim,).
+        """
+        if not query or not query.strip():
+            return np.zeros(self._dim, dtype=np.float32)
+
+        cleaned, core = self._clean_query_text(query)
+        prompts = [
+            query.strip(),
+            cleaned,
+            f"a photo of {core}",
+            f"a photograph of {core}",
+            f"a picture of {core}",
+            f"a clear photo of {core}",
+            f"a scenic photo of {core}",
+        ]
+        # Deduplicate while preserving order
+        unique_prompts = list(dict.fromkeys(p for p in prompts if p))
+
+        tokens = self.tokenizer(unique_prompts).to(self.device)
+        with torch.inference_mode():
+            features = self.model.encode_text(tokens)
+            features = F.normalize(features, dim=-1)
+            mean_feature = torch.mean(features, dim=0, keepdim=True)
+            mean_feature = F.normalize(mean_feature, dim=-1)
+            return mean_feature.cpu().numpy()[0].astype(np.float32)
 
     def encode_text(self, texts: list[str]) -> np.ndarray:
         """Encodes a list of text strings into L2-normalized float32 vectors of shape (N, dim)."""

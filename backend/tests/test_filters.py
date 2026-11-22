@@ -34,6 +34,8 @@ def test_metadata_filters(tmp_path: Path) -> None:
         dim = 4
         def encode_text(self, texts: list[str]) -> np.ndarray:
             return np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+        def encode_query(self, query: str) -> np.ndarray:
+            return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
 
     svc = SearchService(
         embedder=MockEmbedder(),  # type: ignore

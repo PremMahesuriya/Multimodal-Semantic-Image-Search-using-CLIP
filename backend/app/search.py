@@ -33,11 +33,10 @@ class SearchService:
     @staticmethod
     def _extract_folder(rel_path: str) -> str:
         """Determines top-level folder name from relative path."""
-        if "/" in rel_path:
-            return rel_path.split("/")[0]
-        elif "\\" in rel_path:
-            return rel_path.split("\\")[0]
-        return "screenshots"
+        norm_path = rel_path.replace("\\", "/")
+        if "/" in norm_path:
+            return norm_path.split("/")[0]
+        return "photos"
 
     @staticmethod
     def _matches_filters(
@@ -69,9 +68,13 @@ class SearchService:
         if folder:
             f = folder.lower()
             img_folder = SearchService._extract_folder(path).lower()
-            if f in ("screenshots", "screenshot") and img_folder not in ("screenshots", "screenshot"):
-                return False
-            elif f not in ("screenshots", "screenshot") and img_folder != f:
+            if f in ("photos", "photo"):
+                if img_folder not in ("photos", "photo", "library"):
+                    return False
+            elif f in ("screenshots", "screenshot"):
+                if img_folder not in ("screenshots", "screenshot"):
+                    return False
+            elif img_folder != f:
                 return False
 
         return True
@@ -87,8 +90,12 @@ class SearchService:
     ) -> SearchResponse:
         start_time = time.perf_counter()
 
-        # 1. Semantic search with CLIP
-        clip_ids, clip_scores = self.index.search(self.embedder.encode_text([query])[0], k=max(k * 4, 100))
+        # 1. Semantic search with CLIP using prompt ensembling for superior natural language precision
+        if hasattr(self.embedder, "encode_query"):
+            query_vector = self.embedder.encode_query(query)
+        else:
+            query_vector = self.embedder.encode_text([query])[0]
+        clip_ids, clip_scores = self.index.search(query_vector, k=max(k * 4, 100))
         clip_rank_map = {int(img_id): rank for rank, img_id in enumerate(clip_ids, start=1)}
         clip_score_map = {int(img_id): float(sc) for img_id, sc in zip(clip_ids, clip_scores, strict=False)}
 
@@ -110,6 +117,10 @@ class SearchService:
 
         query_words = [w for w in query.split() if len(w) >= 2]
         is_short_keyword = len(query_words) <= 2
+        is_natural_language = len(query_words) >= 3 or any(
+            w.lower() in ("in", "on", "at", "over", "under", "with", "and", "near", "by", "of", "sitting", "standing", "sleeping", "playing", "flying", "running", "eating", "covered")
+            for w in query_words
+        )
 
         fused_scores: list[tuple[int, float, str, float]] = []  # (id, rrf_score, match_type, display_score)
 
@@ -119,14 +130,23 @@ class SearchService:
 
             rrf = 0.0
             if in_clip:
-                rrf += 1.0 / (60.0 + clip_rank_map[img_id])
+                # Prioritize visual semantic rank for natural language queries
+                clip_weight = 1.3 if is_natural_language else 1.0
+                rrf += clip_weight / (60.0 + clip_rank_map[img_id])
             if in_ocr:
-                ocr_weight = 1.5 if (in_clip or is_short_keyword) else 0.6
+                # OCR boost: if both visual and OCR match, award hybrid boost;
+                # for natural language queries, do not let incidental OCR matches overshadow visual relevance
+                if in_clip:
+                    ocr_weight = 1.2
+                elif is_short_keyword:
+                    ocr_weight = 1.0
+                else:
+                    ocr_weight = 0.25
                 rrf += ocr_weight / (60.0 + ocr_rank_map[img_id])
 
             if in_clip and in_ocr:
                 match_type = "hybrid"
-                display_score = min(0.95, round(clip_score_map[img_id] * 1.25, 4))
+                display_score = min(0.98, round(clip_score_map[img_id] * 1.20, 4))
             elif in_ocr:
                 match_type = "exact_text"
                 display_score = 0.85 if is_short_keyword else 0.50
