@@ -5,9 +5,9 @@ A high-performance, self-hosted semantic search engine that indexes local image 
 Hardware accelerated using **NVIDIA CUDA** on modern GPUs (tested on NVIDIA GeForce RTX 3050 Laptop GPU).
 
 <p align="center">
-  <img src="docs/fig4_2_real_search.png" alt="ClipSearch Live Workspace" width="850" style="border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
+  <img src="docs/readme_screenshot.jpg" alt="ClipSearch results for the search sunset over mountains, shown as a contact sheet of photos" width="850" style="border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
   <br>
-  <em>Figure: Real-time query evaluation ("sunset over mountains") displaying zero-shot multimodal retrieval across 6,367 local images.</em>
+  <em>Results for "sunset over mountains" in a library of 10,767 local photos.</em>
 </p>
 
 ---
@@ -71,14 +71,14 @@ Hardware accelerated using **NVIDIA CUDA** on modern GPUs (tested on NVIDIA GeFo
 cd backend
 
 # Create virtual environment and install dependencies
-uv venv .venv
+python -m venv .venv
 .\.venv\Scripts\activate
 
 # Install PyTorch with CUDA 12.4
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 
 # Install package dependencies
-pip install -e .
+pip install -e ".[dev]"
 
 # Configure environment (.env)
 cp .env.example .env
@@ -108,7 +108,8 @@ Start the backend server:
 #### Option A: Via Command Line (Batch Ingestion)
 ```bash
 # Ingest local screenshots or photos folder
-.\.venv\Scripts\python.exe -m app.ingest --path "C:/Users/username/Pictures" --batch-size 64
+# (scans LIBRARY_DIR from .env; --path can narrow this to a subfolder of it)
+.\.venv\Scripts\python.exe -m app.ingest --batch-size 64
 
 # (Optional) Extract and index OCR text for screenshots
 .\.venv\Scripts\python.exe -m app.ocr_index
@@ -144,6 +145,7 @@ Base URL: `/api`
 | `GET` | `/api/health` | Health check, active `model_id`, and count of indexed images. |
 | `GET` | `/api/search?q=<query>&k=24` | Natural language text search (fused CLIP + OCR). |
 | `POST` | `/api/search/similar` | Image-to-image similarity search (`{ "image_id": int, "k": int, "mmr": bool }`). |
+| `GET` | `/api/folders` | Collections in the library with image counts. |
 | `GET` | `/api/images/{id}/thumb` | Cached 512px JPEG thumbnail. |
 | `GET` | `/api/images/{id}/file` | Original full-resolution image bytes with security traversal check. |
 | `POST` | `/api/ingest` | Triggers background ingestion scan (409 if already running). |
@@ -160,7 +162,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest tests -v
 ```
 
-All 14 unit and integration test suites pass (100% pass rate in 25.7s):
+29 unit and integration tests:
 - **End-to-end ingestion and search**: `test_e2e_ingest_and_search.py`
 - **Zero-trust path traversal protection**: `test_path_safety.py` (asserts HTTP 403 Forbidden)
 - **Vector index parity and mathematical precision**: `test_faiss_index.py`, `test_index.py`
@@ -170,6 +172,7 @@ All 14 unit and integration test suites pass (100% pass rate in 25.7s):
 - **Background ingestion mutex and deletion handling**: `test_ingest_background.py`
 - **Image-to-image similarity and MMR diversification**: `test_similar.py`
 - **Thumbnail EXIF transposition and alpha compositing**: `test_thumbs.py`
+- **Regression tests (uploads, filters, rescans, CORS, error format)**: `test_regressions.py`
 
 ---
 
