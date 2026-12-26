@@ -15,6 +15,11 @@ from app.schemas import FolderInfo, SearchResponse, SearchResultItem
 
 logger = logging.getLogger("clip_search.search")
 
+# How much a text match counts next to an image match (1.0) when the two rankings are combined.
+# A photo with only some of the words is often about something else: "clock" also appears in code.
+FULL_TEXT_MATCH_WEIGHT = 1.0
+PARTIAL_TEXT_MATCH_WEIGHT = 0.25
+
 
 class SearchService:
     def __init__(
@@ -150,7 +155,10 @@ class SearchService:
             ocr_results = [
                 hit for hit in search_ocr_fts(self.conn, query, limit=-1) if hit[0] in allowed_set
             ][:candidate_limit]
-        ocr_rank_map = {img_id: rank for rank, (img_id, _) in enumerate(ocr_results, start=1)}
+        ocr_rank_map = {img_id: rank for rank, (img_id, _, _) in enumerate(ocr_results, start=1)}
+        # Every hit has all of the query's words, or every hit has only some of them
+        has_all_words = bool(ocr_results) and ocr_results[0][2]
+        ocr_weight = FULL_TEXT_MATCH_WEIGHT if has_all_words else PARTIAL_TEXT_MATCH_WEIGHT
 
         # 3. Fuse rankings using Reciprocal Rank Fusion (RRF)
         all_candidate_ids = set(clip_rank_map.keys()) | set(ocr_rank_map.keys())
@@ -164,13 +172,6 @@ class SearchService:
                 results=[],
             )
 
-        query_words = [w for w in query.split() if len(w) >= 2]
-        is_short_keyword = len(query_words) <= 2
-        is_natural_language = len(query_words) >= 3 or any(
-            w.lower() in ("in", "on", "at", "over", "under", "with", "and", "near", "by", "of", "sitting", "standing", "sleeping", "playing", "flying", "running", "eating", "covered")
-            for w in query_words
-        )
-
         fused_scores: list[tuple[int, float, str, float]] = []  # (id, rrf_score, match_type, display_score)
 
         for img_id in all_candidate_ids:
@@ -179,18 +180,8 @@ class SearchService:
 
             rrf = 0.0
             if in_clip:
-                # Prioritize visual semantic rank for natural language queries
-                clip_weight = 1.3 if is_natural_language else 1.0
-                rrf += clip_weight / (60.0 + clip_rank_map[img_id])
+                rrf += 1.0 / (60.0 + clip_rank_map[img_id])
             if in_ocr:
-                # OCR boost: if both visual and OCR match, award hybrid boost;
-                # for natural language queries, do not let incidental OCR matches overshadow visual relevance
-                if in_clip:
-                    ocr_weight = 1.2
-                elif is_short_keyword:
-                    ocr_weight = 1.0
-                else:
-                    ocr_weight = 0.25
                 rrf += ocr_weight / (60.0 + ocr_rank_map[img_id])
 
             if in_clip and in_ocr:
@@ -198,15 +189,15 @@ class SearchService:
                 display_score = min(0.98, round(clip_score_map[img_id] * 1.20, 4))
             elif in_ocr:
                 match_type = "exact_text"
-                display_score = 0.85 if is_short_keyword else 0.50
+                display_score = 0.85 if has_all_words else 0.50
             else:
                 match_type = "semantic"
                 display_score = clip_score_map[img_id]
 
             fused_scores.append((img_id, rrf, match_type, display_score))
 
-        # Sort by fused score descending
-        fused_scores.sort(key=lambda x: x[1], reverse=True)
+        # Sort by fused score descending; on a tie the image match comes first
+        fused_scores.sort(key=lambda x: (-x[1], clip_rank_map.get(x[0], len(clip_rank_map) + 1)))
 
         # Load metadata for the top candidates
         candidate_batch = fused_scores[:max(k * 5, 200)]

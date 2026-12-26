@@ -1,7 +1,10 @@
 import logging
 from pathlib import Path
 import easyocr
+import numpy as np
 import torch
+
+from app.thumbs import decode_image_safe
 
 logger = logging.getLogger("clip_search.ocr")
 
@@ -18,9 +21,9 @@ class OcrEngine:
 
     def extract_text(self, image_path: Path) -> str:
         """Extracts text content from image file. Returns space-separated text."""
-        try:
-            results = self.reader.readtext(str(image_path), detail=0)
-            return " ".join(results).strip()
-        except Exception as e:
-            logger.warning(f"OCR failed for {image_path}: {e}")
-            return ""
+        # Decode here instead of passing the path: EasyOCR opens files with OpenCV, which on
+        # Windows cannot read paths containing characters such as "à" or "ệ"
+        rgb = np.asarray(decode_image_safe(image_path).convert("RGB"))
+        bgr = np.ascontiguousarray(rgb[:, :, ::-1])
+        results = self.reader.readtext(bgr, detail=0, batch_size=16)
+        return " ".join(results).strip()

@@ -1,5 +1,11 @@
 import json
+from pathlib import Path
 import sqlite3
+import sys
+
+OUTPUT = Path("eval/queries.json")
+if OUTPUT.exists() and "--force" not in sys.argv:
+    sys.exit(f"{OUTPUT} already exists. Run again with --force to replace it, which discards any edits.")
 
 conn = sqlite3.connect("data/app.db")
 c = conn.cursor()
@@ -50,7 +56,7 @@ for q in eval_queries:
 
 print(f"Verified {len(valid_queries)} / {len(eval_queries)} queries")
 
-with open("eval/queries.json", "w", encoding="utf-8") as f:
+with open(OUTPUT, "w", encoding="utf-8") as f:
     json.dump(valid_queries, f, indent=2)
 
-print("Saved to eval/queries.json")
+print(f"Saved to {OUTPUT}")

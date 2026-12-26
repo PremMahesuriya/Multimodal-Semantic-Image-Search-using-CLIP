@@ -7,11 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app import config, ocr_index
 from app.config import settings
 from app.db import get_connection, init_db, insert_embedding, insert_image, insert_ocr_text, search_ocr_fts
 from app.index import FaissIndex, NumpyIndex
 from app.ingest import IngestService
 from app.main import create_app
+from app.ocr import OcrEngine
 from app.search import SearchService
 
 MODEL_ID = "test:model"
@@ -207,3 +209,93 @@ def test_errors_and_cors(env) -> None:
     assert "access-control-allow-origin" not in evil.headers
     own = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
     assert own.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_blank_search_is_rejected(env) -> None:
+    client, _, _ = env
+    res = client.get("/api/search", params={"q": "   "})
+    assert res.status_code == 422
+    assert res.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_ocr_reads_images_in_folders_with_non_ascii_names(tmp_path: Path) -> None:
+    folder = tmp_path / "Tài liệu"
+    folder.mkdir()
+    (folder / "shot.png").write_bytes(image_bytes(200))
+
+    class FakeReader:
+        def readtext(self, image, **_):
+            assert isinstance(image, np.ndarray), "OpenCV cannot open this path, so pixels must be passed"
+            assert image[0, 0].tolist() == [0, 0, 200]  # BGR
+            return ["hello", "world"]
+
+    engine = OcrEngine.__new__(OcrEngine)
+    engine.reader = FakeReader()
+    assert engine.extract_text(folder / "shot.png") == "hello world"
+
+
+def test_ocr_failure_is_not_recorded_as_an_image_without_text(env, monkeypatch) -> None:
+    client, state, library = env
+    for name, shade in (("text.png", 10), ("blank.png", 20), ("broken.png", 30)):
+        upload(client, name, image_bytes(shade))
+    calls: list[str] = []
+
+    class FakeEngine:
+        def __init__(self, **_) -> None: ...
+
+        def extract_text(self, path: Path) -> str:
+            calls.append(path.name)
+            if path.name == "broken.png":
+                raise OSError("unreadable")
+            return "invoice" if path.name == "text.png" else ""
+
+    monkeypatch.setattr(ocr_index, "OcrEngine", FakeEngine)
+    ocr_index.index_ocr_for_library(folder="uploads")
+    assert sorted(calls) == ["blank.png", "broken.png", "text.png"]
+    assert len(search_ocr_fts(state.db_conn, "invoice")) == 1
+
+    calls.clear()
+    ocr_index.index_ocr_for_library(folder="uploads")
+    assert calls == ["broken.png"]  # only the failure is tried again
+
+    calls.clear()
+    ocr_index.index_ocr_for_library(folder="photos")
+    assert calls == []
+
+
+def test_relative_paths_do_not_depend_on_the_start_folder(tmp_path: Path, monkeypatch) -> None:
+    before = config.Settings(LIBRARY_DIR="./data/library").LIBRARY_DIR
+    monkeypatch.chdir(tmp_path)
+    after = config.Settings(LIBRARY_DIR="./data/library").LIBRARY_DIR
+    assert before == after
+    assert before.is_absolute() and tmp_path not in before.parents
+
+    (tmp_path / ".env").write_text("LIBRARY_DIR=./photos\n", encoding="utf-8")
+    monkeypatch.setattr(config, "ENV_FILE", tmp_path / ".env")
+    assert config.Settings(_env_file=tmp_path / ".env").LIBRARY_DIR == (tmp_path / "photos").resolve()
+
+
+def test_text_matches_rank_by_how_many_words_they_have(tmp_path: Path) -> None:
+    class FakeEmbedder:
+        model_id = "fake:v1"
+
+        def encode_text(self, texts: list[str]) -> np.ndarray:
+            return np.array([[1.0, 0.0]], dtype=np.float32)
+
+    init_db(tmp_path / "app.db")
+    conn = get_connection(tmp_path / "app.db")
+    index = NumpyIndex(dim=2)
+    # 150 photos the image model prefers, so the screenshot can only be found by its text
+    for i in range(151):
+        image_id = insert_image(conn, f"h{i}", f"{i}.png", f"{i}.png", "image/png", 9, 9, 1, 0.0)
+        angle = 1.5 if i == 150 else i / 1000
+        index.add(np.array([image_id]), np.array([[np.cos(angle), np.sin(angle)]], dtype=np.float32))
+    insert_ocr_text(conn, image_id, "DHCP server configuration page")
+    service = SearchService(FakeEmbedder(), index, conn, tmp_path, tmp_path)
+
+    def position(query: str) -> int | None:
+        ids = [r.id for r in service.search(query, k=10).results]
+        return ids.index(image_id) if image_id in ids else None
+
+    assert position("dhcp server configuration") == 1  # every word: right after the best image match
+    assert position("server in a room") is None  # one word out of two: not above good image matches

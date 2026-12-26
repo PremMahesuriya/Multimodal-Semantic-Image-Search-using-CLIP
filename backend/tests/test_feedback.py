@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import init_db, insert_image
+from app.db import export_feedback_to_eval_set, init_db, insert_image
 from app.main import create_app
 
 
@@ -88,3 +88,25 @@ def test_feedback_unknown_image_is_404(test_client_and_db):
     resp = client.post("/api/feedback", json={"query": "cat", "image_id": 99999, "rating": 1})
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "IMAGE_NOT_FOUND"
+
+
+def test_export_keeps_existing_judgments(tmp_path: Path) -> None:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE images (id INTEGER, path TEXT, status TEXT);
+        CREATE TABLE eval_feedback (query TEXT, image_id INTEGER, rating INTEGER);
+        INSERT INTO images VALUES (1, 'photos/a.jpg', 'active'), (2, 'photos/b.jpg', 'active');
+        INSERT INTO eval_feedback VALUES ('Red car', 1, 1), ('new query', 2, 1);
+        """
+    )
+    target = tmp_path / "queries.json"
+    target.write_text(json.dumps([
+        {"query": "red car", "type": "photo", "relevant": ["photos/c.jpg"], "not_relevant": ["photos/a.jpg", "photos/b.jpg"]}
+    ]))
+    assert export_feedback_to_eval_set(conn, target) == 2
+    assert json.loads(target.read_text()) == [
+        {"query": "red car", "type": "photo", "relevant": ["photos/a.jpg", "photos/c.jpg"], "not_relevant": ["photos/b.jpg"]},
+        {"query": "new query", "relevant": ["photos/b.jpg"]},
+    ]

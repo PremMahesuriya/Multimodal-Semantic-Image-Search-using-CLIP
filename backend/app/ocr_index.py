@@ -11,7 +11,7 @@ from app.ocr import OcrEngine
 logger = logging.getLogger("clip_search.ocr_index")
 
 
-def index_ocr_for_library(limit: int | None = None) -> None:
+def index_ocr_for_library(limit: int | None = None, folder: str | None = None) -> None:
     """Iterates through all active images in SQLite, runs OCR, and stores in FTS5."""
     logging.basicConfig(level=settings.LOG_LEVEL, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
@@ -20,6 +20,9 @@ def index_ocr_for_library(limit: int | None = None) -> None:
 
     cursor = conn.execute("SELECT id, path, filename FROM images WHERE status = 'active' ORDER BY id ASC")
     rows = cursor.fetchall()
+    if folder:
+        prefix = folder.strip("/\\") + "/"
+        rows = [row for row in rows if row["path"].startswith(prefix)]
     total = len(rows)
     logger.info(f"Checking OCR status for {total} images...")
 
@@ -70,9 +73,10 @@ def index_ocr_for_library(limit: int | None = None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract and index OCR text for images in SQLite FTS5")
     parser.add_argument("--limit", type=int, default=None, help="Maximum number of images to process in this run")
+    parser.add_argument("--folder", type=str, default=None, help="Only this folder of the library, e.g. uploads")
     args = parser.parse_args()
 
-    index_ocr_for_library(limit=args.limit)
+    index_ocr_for_library(limit=args.limit, folder=args.folder)
 
 
 if __name__ == "__main__":

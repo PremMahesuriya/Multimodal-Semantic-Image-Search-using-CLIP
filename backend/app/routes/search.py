@@ -33,9 +33,15 @@ async def search_images(
             detail={"error": {"code": "SERVICE_UNAVAILABLE", "message": "Search service is initializing"}},
         )
 
+    if not q.strip():
+        raise HTTPException(
+            status_code=422,
+            detail={"error": {"code": "VALIDATION_ERROR", "message": "q: Search text must not be blank"}},
+        )
+
     response: SearchResponse = await run_in_threadpool(
         search_service.search,
-        query=q,
+        query=q.strip(),
         k=k,
         folder=folder,
         orientation=orientation,

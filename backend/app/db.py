@@ -258,14 +258,15 @@ def get_ingest_errors(conn: sqlite3.Connection, limit: int = 100) -> list[dict[s
 
 
 def insert_ocr_text(conn: sqlite3.Connection, image_id: int, ocr_text: str) -> None:
-    """Inserts or updates the extracted OCR text for an image into the FTS5 index."""
-    # Delete previous entry if exists
+    """Inserts or updates the extracted OCR text for an image into the FTS5 index.
+
+    Empty text is stored too, so an image without any text is not scanned again on every run.
+    """
     conn.execute("DELETE FROM images_fts WHERE image_id = ?", (image_id,))
-    if ocr_text.strip():
-        conn.execute(
-            "INSERT INTO images_fts (image_id, ocr_text) VALUES (?, ?)",
-            (image_id, ocr_text.strip()),
-        )
+    conn.execute(
+        "INSERT INTO images_fts (image_id, ocr_text) VALUES (?, ?)",
+        (image_id, ocr_text.strip()),
+    )
 
 
 def has_ocr_text(conn: sqlite3.Connection, image_id: int) -> bool:
@@ -305,10 +306,11 @@ OCR_SEARCH_SQL = """
 """
 
 
-def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> list[tuple[int, float]]:
+def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> list[tuple[int, float, bool]]:
     """Performs FTS5 BM25 search over extracted text with stopword filtering.
 
-    Returns list of (image_id, bm25_rank_score).
+    Returns list of (image_id, bm25_rank_score, has_all_words). Photos with only some of the words
+    are returned only when no photo has all of them.
     """
     raw_tokens = [t.strip().replace('"', '') for t in query.split() if t.strip()]
     if not raw_tokens:
@@ -325,7 +327,7 @@ def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> lis
             cursor = conn.execute(OCR_SEARCH_SQL, (and_expr, limit))
             rows = cursor.fetchall()
             if rows:
-                return [(int(row["image_id"]), float(row["rank"])) for row in rows]
+                return [(int(row["image_id"]), float(row["rank"]), True) for row in rows]
         except sqlite3.OperationalError:
             pass
 
@@ -334,7 +336,7 @@ def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> lis
 
     try:
         cursor = conn.execute(OCR_SEARCH_SQL, (fts_expr, limit))
-        return [(int(row["image_id"]), float(row["rank"])) for row in cursor.fetchall()]
+        return [(int(row["image_id"]), float(row["rank"]), len(tokens) == 1) for row in cursor.fetchall()]
     except sqlite3.OperationalError:
         return []
 
@@ -423,29 +425,21 @@ def export_feedback_to_eval_set(conn: sqlite3.Connection, target_path: Path) -> 
         except Exception:
             existing_data = []
 
-    # Map existing queries
-    query_lookup: dict[str, set[str]] = {
-        item["query"].strip().lower(): set(item.get("relevant", []))
-        for item in existing_data
-    }
-
-    # Merge feedback
+    # Merge into the existing entries, keeping their other fields. A new rating replaces an old "wrong" judgment.
+    by_query = {item["query"].strip().lower(): item for item in existing_data}
     for q_text, paths in feedback_map.items():
-        key = q_text.lower()
-        if key in query_lookup:
-            query_lookup[key].update(paths)
-        else:
-            query_lookup[key] = set(paths)
-
-    # Reconstruct list
-    merged_queries = [
-        {"query": q, "relevant": sorted(list(relevant_paths))}
-        for q, relevant_paths in query_lookup.items()
-    ]
+        item = by_query.get(q_text.lower())
+        if item is None:
+            item = {"query": q_text, "relevant": []}
+            by_query[q_text.lower()] = item
+            existing_data.append(item)
+        item["relevant"] = sorted(set(item.get("relevant", [])) | paths)
+        if "not_relevant" in item:
+            item["not_relevant"] = [path for path in item["not_relevant"] if path not in paths]
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
     with open(target_path, "w", encoding="utf-8") as f:
-        json.dump(merged_queries, f, indent=2)
+        json.dump(existing_data, f, indent=2)
 
     return len(feedback_map)
 
