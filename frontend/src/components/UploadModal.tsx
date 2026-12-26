@@ -1,18 +1,22 @@
 import React, { useState, useRef } from 'react';
-import { Upload, X, Folder, Image as ImageIcon, Check, AlertCircle, Loader2 } from 'lucide-react';
+import { Check, Folder, Image as ImageIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { Dialog } from './Dialog';
+
+const IMAGE_NAME = /\.(jpe?g|png|webp|heic|heif)$/i;
+// The server accepts at most 1000 files per request; small batches also allow progress
+const UPLOAD_BATCH_SIZE = 16;
 
 interface UploadModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
 }
 
-export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuccess }) => {
+export const UploadModal: React.FC<UploadModalProps> = ({ onClose }) => {
   const queryClient = useQueryClient();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadedCount, setUploadedCount] = useState(0);
   const [uploadResult, setUploadResult] = useState<{ uploaded: number; skipped: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -20,25 +24,28 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
+  const addFiles = (files: File[]) => {
+    const images = files.filter((file) => IMAGE_NAME.test(file.name));
+    setSelectedFiles((prev) => [...prev, ...images]);
+    setUploadResult(null);
+    setErrorMessage(
+      files.length > 0 && images.length === 0 ? 'No supported images found in that selection.' : null
+    );
+  };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      const filesArray = Array.from(e.target.files);
-      setSelectedFiles((prev) => [...prev, ...filesArray]);
-      setUploadResult(null);
-      setErrorMessage(null);
+      addFiles(Array.from(e.target.files));
+      // Reset so choosing the same file again still fires a change event
+      e.target.value = '';
     }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    if (e.dataTransfer.files) {
-      const filesArray = Array.from(e.dataTransfer.files);
-      setSelectedFiles((prev) => [...prev, ...filesArray]);
-      setUploadResult(null);
-      setErrorMessage(null);
+    if (e.dataTransfer.files && !isUploading) {
+      addFiles(Array.from(e.dataTransfer.files));
     }
   };
 
@@ -46,17 +53,30 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
     if (selectedFiles.length === 0 || isUploading) return;
     setIsUploading(true);
     setErrorMessage(null);
+    setUploadedCount(0);
 
+    let done = 0;
+    let uploaded = 0;
+    let skipped = 0;
     try {
-      const res = await api.uploadImages(selectedFiles);
-      setUploadResult({ uploaded: res.uploaded, skipped: res.skipped });
-      queryClient.invalidateQueries({ queryKey: ['health'] });
-      setSelectedFiles([]);
-      if (onSuccess) onSuccess();
+      while (done < selectedFiles.length) {
+        const batch = selectedFiles.slice(done, done + UPLOAD_BATCH_SIZE);
+        const res = await api.uploadImages(batch);
+        done += batch.length;
+        uploaded += res.uploaded;
+        skipped += res.skipped;
+        setUploadedCount(done);
+      }
+      setUploadResult({ uploaded, skipped });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Upload failed';
       setErrorMessage(msg);
     } finally {
+      // Keep only files not sent yet, so retrying after an error resumes where it stopped
+      setSelectedFiles(selectedFiles.slice(done));
+      queryClient.invalidateQueries({ queryKey: ['health'] });
+      queryClient.invalidateQueries({ queryKey: ['search'] });
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
       setIsUploading(false);
     }
   };
@@ -67,183 +87,117 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
     setErrorMessage(null);
   };
 
+  const fileCount = `${selectedFiles.length} ${selectedFiles.length === 1 ? 'photo' : 'photos'}`;
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs select-none animate-fade-in"
+    <Dialog
+      label="Add photos"
+      // Closing mid-upload would hide the progress and result
+      onClose={() => !isUploading && onClose()}
+      className="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-lg bg-glass p-6 text-ink"
     >
-      <div className="relative w-full max-w-lg bg-white rounded-2xl border border-gray-200 shadow-modal overflow-hidden text-gray-900 flex flex-col">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-          <div>
-            <h3 className="text-base font-semibold text-gray-900">Add Images to Library</h3>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Select files or a folder to generate CLIP embeddings and add to search index.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
+      <h2 className="type-wide text-2xl font-semibold">Add photos</h2>
+      <p className="mt-1 text-ink-soft">They are copied into your library and never leave this computer.</p>
+
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={`mt-5 rounded-md border-2 border-dashed px-4 py-8 text-center transition-colors ${
+          isDragging ? 'border-ink bg-marker/25' : 'border-line bg-white'
+        }`}
+      >
+        <p className="font-semibold">Drop photos here</p>
+        <p className="mt-1 text-sm text-ink-soft">JPEG, PNG, WebP or HEIC</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <button type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()} className="btn">
+            <ImageIcon aria-hidden className="size-4" />
+            Choose photos
+          </button>
+          <button type="button" disabled={isUploading} onClick={() => folderInputRef.current?.click()} className="btn">
+            <Folder aria-hidden className="size-4" />
+            Choose a folder
           </button>
         </div>
-
-        {/* Modal Body */}
-        <div className="p-5 space-y-4">
-          {/* Drag & Drop Zone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-xl p-6 text-center transition-colors flex flex-col items-center justify-center cursor-pointer ${
-              isDragging
-                ? 'border-gray-900 bg-gray-50'
-                : 'border-gray-300 hover:border-gray-400 bg-gray-50/50'
-            }`}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <div className="w-10 h-10 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-700 mb-2 shadow-xs">
-              <Upload className="w-5 h-5" />
-            </div>
-            <p className="text-sm font-medium text-gray-900">
-              Drag & drop images here, or browse
-            </p>
-            <p className="text-xs text-gray-500 mt-1">
-              Supports JPEG, PNG, WebP, HEIC/HEIF
-            </p>
-
-            <div className="flex items-center gap-2 mt-4" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-xs cursor-pointer"
-              >
-                <ImageIcon className="w-3.5 h-3.5 text-gray-500" />
-                <span>Select Files</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => folderInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-xs cursor-pointer"
-              >
-                <Folder className="w-3.5 h-3.5 text-gray-500" />
-                <span>Select Folder</span>
-              </button>
-            </div>
-
-            {/* Hidden file & folder inputs */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.png,.jpg,.jpeg,.webp,.heic,.heif"
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-            <input
-              ref={folderInputRef}
-              type="file"
-              multiple
-              {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-          </div>
-
-          {/* Selected Files List Preview */}
-          {selectedFiles.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-gray-500">
-                <span>{selectedFiles.length} file(s) selected</span>
-                <button
-                  type="button"
-                  onClick={handleClearSelected}
-                  className="text-gray-500 hover:text-red-700 transition-colors cursor-pointer"
-                >
-                  Clear list
-                </button>
-              </div>
-
-              <div className="max-h-36 overflow-y-auto space-y-1 p-2 rounded-lg bg-gray-50 border border-gray-200 text-xs text-gray-700">
-                {selectedFiles.slice(0, 10).map((file, i) => (
-                  <div key={i} className="flex items-center justify-between truncate py-0.5">
-                    <span className="truncate max-w-[80%]">{file.name}</span>
-                    <span className="text-[11px] text-gray-400 font-mono">
-                      {(file.size / 1024).toFixed(0)} KB
-                    </span>
-                  </div>
-                ))}
-                {selectedFiles.length > 10 && (
-                  <p className="text-[11px] text-gray-500 text-center pt-1 border-t border-gray-200">
-                    ...and {selectedFiles.length - 10} more files
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Upload Success Banner */}
-          {uploadResult && (
-            <div className="p-3 rounded-lg bg-green-50 border border-green-200 text-xs text-green-800 flex items-start gap-2">
-              <Check className="w-4 h-4 text-green-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Successfully Indexed!</p>
-                <p className="mt-0.5">
-                  Processed {uploadResult.uploaded} image(s) with CLIP ViT-B-16 and added to the search index.
-                  {uploadResult.skipped > 0 && ` (${uploadResult.skipped} skipped)`}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Error Banner */}
-          {errorMessage && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-200 bg-gray-50">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-2 rounded-lg border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
-          >
-            {uploadResult ? 'Done' : 'Cancel'}
-          </button>
-
-          {selectedFiles.length > 0 && (
-            <button
-              type="button"
-              onClick={handleUpload}
-              disabled={isUploading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition-colors disabled:opacity-50 shadow-xs cursor-pointer"
-            >
-              {isUploading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Encoding with CLIP...</span>
-                </>
-              ) : (
-                <>
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Index {selectedFiles.length} Image(s)</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.png,.jpg,.jpeg,.webp,.heic,.heif"
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+          onChange={handleFileSelect}
+          className="hidden"
+        />
       </div>
-    </div>
+
+      {selectedFiles.length > 0 && !isUploading && (
+        <div className="mt-4 text-sm">
+          <div className="flex justify-between">
+            <span className="font-semibold">{fileCount} ready to add</span>
+            <button type="button" onClick={handleClearSelected} className="underline underline-offset-4">
+              Remove all
+            </button>
+          </div>
+          <ul className="mt-2 max-h-32 overflow-y-auto text-ink-soft">
+            {selectedFiles.slice(0, 50).map((file, i) => (
+              <li key={i} className="flex justify-between gap-4 py-0.5">
+                <span className="truncate">{file.name}</span>
+                <span className="shrink-0 tabular-nums">{Math.ceil(file.size / 1024).toLocaleString()} KB</span>
+              </li>
+            ))}
+            {selectedFiles.length > 50 && <li className="py-0.5">and {selectedFiles.length - 50} more</li>}
+          </ul>
+        </div>
+      )}
+
+      <div aria-live="polite">
+        {isUploading && (
+          <div className="mt-4 text-sm">
+            <p className="tabular-nums">
+              Added {uploadedCount} of {selectedFiles.length}
+            </p>
+            <progress value={uploadedCount} max={selectedFiles.length} className="mt-2 h-2 w-full accent-ink" />
+          </div>
+        )}
+        {uploadResult && (
+          <p className="mt-4 flex items-start gap-2 text-sm">
+            <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-ok" />
+            <span>
+              {uploadResult.uploaded > 0
+                ? `Added ${uploadResult.uploaded} ${uploadResult.uploaded === 1 ? 'photo' : 'photos'}. You can search for ${uploadResult.uploaded === 1 ? 'it' : 'them'} now.`
+                : 'Nothing new to add.'}
+              {uploadResult.skipped > 0 &&
+                ` Skipped ${uploadResult.skipped} already in your library or not readable.`}
+            </span>
+          </p>
+        )}
+      </div>
+      {errorMessage && (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {errorMessage}
+        </p>
+      )}
+
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" onClick={onClose} disabled={isUploading} className="btn">
+          {uploadResult ? 'Done' : 'Cancel'}
+        </button>
+        {selectedFiles.length > 0 && (
+          <button type="button" onClick={handleUpload} disabled={isUploading} className="btn btn-ink">
+            {isUploading ? 'Adding…' : `Add ${fileCount}`}
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 };

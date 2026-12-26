@@ -2,16 +2,26 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { SearchResponse, SearchFilters } from '../api/types';
 
-export function useSearch(query: string, k: number = 24, filters?: SearchFilters) {
+/** Returns the image id of a `similar:<id>` query, or null for an ordinary text query. */
+export function similarImageId(query: string): number | null {
+  const match = /^similar:\s*(\d+)$/.exec(query.trim());
+  return match ? Number(match[1]) : null;
+}
+
+export function useSearch(
+  query: string,
+  k: number = 24,
+  filters?: SearchFilters,
+  hideDuplicates: boolean = false
+) {
   const trimmed = query.trim();
-  const isSimilar = trimmed.startsWith('similar:');
-  const similarId = isSimilar ? parseInt(trimmed.replace('similar:', '').trim(), 10) : null;
+  const similarId = similarImageId(trimmed);
 
   return useQuery<SearchResponse, Error>({
-    queryKey: ['search', trimmed, k, filters],
+    queryKey: ['search', trimmed, k, filters, hideDuplicates],
     queryFn: ({ signal }) => {
-      if (isSimilar && similarId && !isNaN(similarId)) {
-        return api.searchSimilar(similarId, k, false, filters, signal);
+      if (similarId !== null) {
+        return api.searchSimilar(similarId, k, hideDuplicates, filters, signal);
       }
       return api.search(trimmed, k, filters, signal);
     },
@@ -27,7 +37,16 @@ export function useHealth() {
     queryKey: ['health'],
     queryFn: ({ signal }) => api.getHealth(signal),
     staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000,
+    // The model takes several seconds to load, so check often until the backend answers
+    refetchInterval: (query) => (query.state.status === 'error' ? 3000 : 60 * 1000),
+  });
+}
+
+export function useFolders() {
+  return useQuery({
+    queryKey: ['folders'],
+    queryFn: ({ signal }) => api.getFolders(signal),
+    staleTime: 60 * 1000,
   });
 }
 

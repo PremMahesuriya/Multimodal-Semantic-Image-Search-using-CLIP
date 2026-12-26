@@ -16,7 +16,7 @@ Companion to `PRD.md` and `architecture.md`. Covers UX, layout, components, stat
 
 | Concern | Choice |
 |---|---|
-| Framework | React 18 + Vite + TypeScript (strict) |
+| Framework | React 19 + Vite + TypeScript (strict) |
 | Styling | Tailwind CSS with CSS-variable design tokens |
 | Server state | TanStack Query (caching, cancellation, retry) |
 | Routing | None needed for MVP (single page); query lives in `?q=` via `URLSearchParams` |
@@ -29,51 +29,53 @@ Dev server proxies `/api` to `http://localhost:8000` (see `vite.config.ts`).
 
 Single page, two states of the same layout.
 
-### 3.1 Landing (no query yet)
+### 3.1 Home (no query yet)
 ```
 ┌────────────────────────────────────────────────────────┐
-│                                          [index status]│
+│ ▣ ClipSearch                   10,767 photos ⟳ [+ Add] │
 │                                                        │
-│                   Search your images                   │
-│        ┌──────────────────────────────────────┐        │
-│        │ 🔍  Describe what you're looking for  │        │
-│        └──────────────────────────────────────┘        │
-│        Try: "sunset over water"  "whiteboard diagram"  │
+│ Describe the photo                                     │
+│ you're looking for                                     │
+│ [ 🔍 a zebra near some trees               | Search ]  │
 │                                                        │
+│ What a sentence finds in your library                  │
+│ surfer riding a wave →  ■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓ │
+│ pink lotus in water  →  ■▓▓▓■▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓▓■▓▓ │
+│ Or try  people playing soccer   sunset over ocean  …   │
 └────────────────────────────────────────────────────────┘
 ```
+The strips are live searches of the user's own library, not stock pictures. Each row is one link to that search.
 
 ### 3.2 Results
 ```
 ┌────────────────────────────────────────────────────────┐
-│ ┌────────────────────────────────────┐   [index status]│
-│ │ 🔍 dog catching a frisbee          │ ✕               │
-│ └────────────────────────────────────┘                 │
-│ 24 results · 42 ms                                     │
-│ ┌────┐ ┌──────┐ ┌────┐ ┌────┐                          │
-│ │    │ │      │ │    │ │    │   ← responsive grid      │
-│ └────┘ └──────┘ └────┘ └────┘                          │
+│ ▣ ClipSearch  [ 🔍 dog catching a frisbee ✕ |🔍]  …    │
+├────────────────────────────────────────────────────────┤
+│ [All collections ▾] [Any|▭|▯|□] [☐ Large]  24 in 42 ms │
+│ ▓▓▓▓▓▓▓ ▓▓▓▓ ▓▓▓▓▓▓▓▓ ▓▓▓▓▓▓   ← contact sheet: rows    │
+│ 1 a.jpg 2 b  3 c.jpg  4 d.jpg    of one height          │
+│                      [Show more]                       │
 └────────────────────────────────────────────────────────┘
 ```
-The search bar stays pinned at the top (sticky) once results exist.
+The header with the search field stays pinned to the top once there is a query.
 
 ## 4. Components
 
 | Component | Responsibility | Key props / notes |
 |---|---|---|
-| `SearchPage` | Owns query state, syncs with URL, composes everything | |
-| `SearchBar` | Controlled input, submit on Enter, clear button, `/` focuses it | `value`, `onSubmit`, `onClear`, `autoFocus` |
-| `ExampleQueries` | Clickable suggested queries on landing | Static list in `lib/examples.ts` |
-| `ResultGrid` | Responsive grid of `ImageCard`s | `results`, `onOpen(index)` |
-| `ImageCard` | Thumbnail with fixed aspect-ratio box from `width/height`, lazy loaded | Hover shows filename; `DevScoreBadge` in dev mode |
-| `Lightbox` | Modal full-size viewer with prev/next, filename, close | Focus-trapped; Esc closes; ←/→ navigate |
-| `ResultMeta` | "24 results · 42 ms" line, `aria-live="polite"` | |
-| `EmptyLibrary` | Shown when `indexed_images === 0` with indexing instructions | |
-| `NoResults` | Shown when the API returns 0 results or all below threshold | Suggests rephrasing |
-| `ErrorBanner` | Network/server error with Retry | |
-| `IndexStatusPill` | Small header pill: "12,034 images" or "Indexing 640/5000…" | Polls `/api/ingest/status` only while running (P1) |
-| `DevScoreBadge` | Shows cosine score on cards | Visible only when `?dev=1` |
-| `SimilarButton` (P1) | "Find similar" on a card/lightbox | Calls `/api/search/similar` |
+| `SearchPage` | Composes everything | URL state comes from `useSearchUrl` |
+| `SearchBar` | Own input text, submit on Enter, clear button, `/` or Ctrl+K focuses it | `query`, `onSubmit`, `onClear`, `large` |
+| `ExampleStrip` | One example sentence with its live results as a film strip | Sentences in `lib/examples.ts` |
+| `FilterBar` | Collection, shape and minimum size | Collections come from `/api/folders` |
+| `ResultGrid` / `ImageCard` | Contact sheet of results in three views | Real `<button>`s; actions appear on hover or focus |
+| `ResultMeta` | Result count, time and view switch | Count is `aria-live="polite"` |
+| `Dialog` | Native `<dialog>` wrapper used by both dialogs | Browser handles focus and Esc |
+| `Lightbox` | Dark full-screen viewer with details and a strip of all results | ←/→ and S |
+| `UploadModal` | Add files or a folder, with progress | Sends 16 files at a time |
+| `EmptyLibrary` | Shown when `indexed_images === 0` | Add photos, or the ingest command |
+| `NoResults` | Shown when nothing passes the filters | Offers to clear them |
+| `ErrorBanner` | Network/server error with "Try again" | |
+| `IndexStatusPill` | Photo count, scan progress and rescan button | Polls `/api/ingest/status` only while running |
 
 ## 5. State model
 
@@ -115,71 +117,59 @@ useQuery({
 
 | Key | Action |
 |---|---|
-| `/` | Focus search bar (when not typing in an input) |
+| `/` or `Ctrl+K` | Focus search bar |
+| `1` / `2` / `3` | Large photos, small photos, list |
 | `Enter` | Run search |
 | `Esc` | Close lightbox; if closed, blur search bar |
 | `←` / `→` | Prev/next image in lightbox |
+| `S` | Find photos similar to the one in the lightbox |
 | Click card | Open lightbox |
-| Click "Find similar" (P1) | Replace results with similar images; show a chip "Similar to <filename>" with ✕ to return |
+| Click "Find similar" | Replace results with similar images; the source photo is shown above them with a Back button |
 
 ## 8. Visual design
 
-### 8.1 Tokens (CSS variables, mapped into Tailwind theme)
-```css
-:root {
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --text: #111827;
-  --text-muted: #6b7280;
-  --border: #e5e7eb;
-  --accent: #4f46e5;
-  --accent-contrast: #ffffff;
-  --danger: #dc2626;
-  --radius: 12px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0d12;
-    --surface: #12151c;
-    --text: #f3f4f6;
-    --text-muted: #9ca3af;
-    --border: #232733;
-    --accent: #818cf8;
-    --accent-contrast: #0b0d12;
-    --danger: #f87171;
-  }
-}
-```
-Supports light and dark via `prefers-color-scheme`; no manual toggle in MVP.
+The theme is **the digital light table**: photos laid out on a lit surface, film-black around the strips and the viewer. The interface itself stays neutral so the photos are the colour on the page.
+
+### 8.1 Tokens (`@theme` in `src/index.css`)
+
+| Token | Use |
+|---|---|
+| `table`, `glass`, `line` | Page, raised surfaces, dividers |
+| `ink`, `ink-soft`, `ink-faint` | Text on light surfaces, main button |
+| `film`, `film-raised`, `film-line`, `film-text`, `film-faint` | Film strips and the viewer |
+| `edge` | Amber frame numbers on film: the result's rank |
+| `marker` | Yellow. Only means "chosen" or "do this next" |
+| `danger`, `ok` | Errors and success |
+
+There is one theme. A light table is light by nature, and the viewer is always dark so photos are judged against black.
 
 ### 8.2 Typography
-System font stack (`ui-sans-serif, system-ui, …`). Sizes: title 28–32 px, search input 18 px, meta 13–14 px.
+Archivo Variable, bundled with the app so nothing is fetched from the internet. Its width axis does the work of a second typeface: wide for headings (`.type-wide`), narrow for frame numbers (`.type-edge`).
 
-### 8.3 Grid
-- CSS grid with `grid-template-columns: repeat(auto-fill, minmax(180px, 1fr))`, `gap: 12px`.
-- Each card reserves its box using `aspect-ratio: width / height` from the API (clamped between 3:4 and 16:9 for visual rhythm) so nothing jumps when images load.
-- Thumbnails use `object-fit: cover`; the lightbox uses `object-fit: contain`.
+### 8.3 Contact sheet
+- Flex rows of one shared height; each photo's width follows its real `width / height` (clamped to 0.56–2.2), so photos are barely cropped and nothing jumps while they load.
+- Row height comes from `--row`, which the small view and phones reduce.
 - Images: `loading="lazy"`, `decoding="async"`.
 
 ### 8.4 Motion
-Subtle only: 120 ms opacity/scale on card hover; 150 ms fade for lightbox. Respect `prefers-reduced-motion`.
+Photos fade up like a print in a developer tray (420 ms); controls fade in 120 ms. `prefers-reduced-motion` turns both off.
 
 ## 9. Accessibility
 
 - Search input has a visible label (visually hidden is fine) and `role="search"` on the form.
 - `ResultMeta` is an `aria-live="polite"` region so screen readers announce result counts.
 - Cards are `<button>`s (not clickable divs) with `aria-label="Open {filename}"`.
-- `alt` text = filename until captions exist (don't fake descriptions).
-- Lightbox: `role="dialog"`, `aria-modal="true"`, focus trap, restore focus to the originating card on close.
-- Colour contrast ≥ WCAG AA in both themes. Visible focus rings (never `outline: none` without a replacement).
+- Photos sit inside buttons labelled with the filename, so the image itself has an empty `alt`. Don't fake descriptions.
+- Dialogs use native `<dialog>` with `showModal()`: focus stays inside and returns to the opening control on close.
+- Colour contrast ≥ WCAG AA. Visible focus rings (never `outline: none` without a replacement).
 
 ## 10. Responsive behaviour
 
 | Width | Behaviour |
 |---|---|
-| < 640 px | 2-column grid, search bar full width, lightbox is full-screen |
-| 640–1024 px | 3–4 columns |
-| > 1024 px | 5+ columns; max content width ~1400 px |
+| < 640 px | About 2 photos per row, search field on its own line, shape filter shows icons only, viewer details below the photo |
+| 640–1024 px | 3–4 photos per row |
+| > 1024 px | 4–6 photos per row, viewer details beside the photo; max content width 1400 px |
 
 ## 11. Frontend conventions
 
@@ -197,9 +187,9 @@ Subtle only: 120 ms opacity/scale on card hover; 150 ms fade for lightbox. Respe
 
 ## 13. Dev-only tooling
 
-- `?dev=1` shows score badges, `took_ms`, and the active `model_id` in a footer.
+- `?dev=1` shows scores, the active `model_id` and the "Export feedback" button.
 - This is for tuning thresholds and debugging; hide it from the default experience.
 
 ## 14. Out of scope (UI, MVP)
 
-Auth, settings panel, folder picker in the browser, drag-and-drop upload, multi-select/export, collections/albums, themes beyond system light/dark.
+Auth, settings panel, multi-select/export, user-made albums, dark theme for the whole app.

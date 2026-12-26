@@ -1,37 +1,33 @@
-import React, { useEffect, useRef } from 'react';
-import { Search, X, ArrowRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+
+const MAX_LENGTH = 300;
 
 interface SearchBarProps {
-  value: string;
-  onChange: (value: string) => void;
+  /** The query currently shown in the results; the field resets to it whenever it changes. */
+  query: string;
   onSubmit: (value: string) => void;
   onClear: () => void;
-  placeholder?: string;
   autoFocus?: boolean;
-  size?: 'md' | 'lg';
+  large?: boolean;
 }
 
-export const SearchBar: React.FC<SearchBarProps> = ({
-  value,
-  onChange,
-  onSubmit,
-  onClear,
-  placeholder = "Search images or text on screen...",
-  autoFocus = false,
-  size = 'md',
-}) => {
+export const SearchBar: React.FC<SearchBarProps> = ({ query, onSubmit, onClear, autoFocus, large }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(query);
+  const [syncedQuery, setSyncedQuery] = useState(query);
+  if (query !== syncedQuery) {
+    setSyncedQuery(query);
+    setValue(query);
+  }
 
-  // Keyboard shortcut: '/' or 'Cmd+K' / 'Ctrl+K' focuses search input
+  // '/' or Ctrl/Cmd+K focuses the field from anywhere, Esc leaves it
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isCmdK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
-      const isSlash =
-        e.key === '/' &&
-        document.activeElement !== inputRef.current &&
-        !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
-
-      if (isCmdK || isSlash) {
+      if (document.querySelector('dialog[open]')) return;
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName ?? '');
+      const isShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+      if (isShortcut || (e.key === '/' && !isTyping)) {
         e.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
@@ -39,80 +35,65 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         inputRef.current?.blur();
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const isTooLong = value.length > MAX_LENGTH;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (value.trim().length > 0 && value.length <= 300) {
-      onSubmit(value.trim());
-    }
+    if (value.trim() && !isTooLong) onSubmit(value.trim());
   };
 
-  const isTooLong = value.length > 300;
-  const isLarge = size === 'lg';
+  const handleClear = () => {
+    setValue('');
+    onClear();
+    inputRef.current?.focus();
+  };
 
   return (
-    <form onSubmit={handleSubmit} role="search" className="w-full relative">
+    <form onSubmit={handleSubmit} role="search" className="w-full">
       <div
-        className={`search-bar-container flex items-center w-full transition-all ${
-          isLarge ? 'px-4 py-3.5 text-base rounded-2xl' : 'px-3.5 py-2 text-sm rounded-xl'
-        } ${
-          isTooLong
-            ? '!border-red-400 bg-red-50/50'
-            : ''
-        }`}
+        className={`flex items-center rounded-md border bg-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${
+          isTooLong ? 'border-danger' : 'border-ink'
+        } ${large ? 'h-16 p-2 pl-4 sm:pl-5' : 'h-11 p-1 pl-3'}`}
       >
-        <Search
-          className={`text-[var(--text-secondary)] flex-shrink-0 ${
-            isLarge ? 'w-5 h-5 mr-3' : 'w-4 h-4 mr-2.5'
-          }`}
-        />
+        <Search aria-hidden className={`shrink-0 text-ink-faint ${large ? 'size-5' : 'size-4'}`} />
         <input
           ref={inputRef}
           type="text"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={large ? 'a zebra near some trees' : 'Describe a photo'}
           autoFocus={autoFocus}
-          maxLength={350}
-          aria-label="Search images"
-          className="search-input w-full bg-transparent text-[var(--text-primary)] focus:outline-none"
+          aria-label="Describe the photo you are looking for"
+          aria-invalid={isTooLong}
+          className={`h-full min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-ink-faint ${
+            large ? 'text-lg sm:text-xl' : 'text-base'
+          }`}
         />
-
-        <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
-          {value.length > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={onClear}
-                aria-label="Clear search"
-                className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-                title="Clear input (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <button
-                type="submit"
-                aria-label="Submit search"
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue-hover)] transition-colors shadow-xs cursor-pointer"
-                title="Search (Enter)"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1 select-none pointer-events-none">
-              <kbd title="Press / to focus">/</kbd>
-            </div>
-          )}
-        </div>
+        {value.length > 0 && (
+          <button
+            type="button"
+            onClick={handleClear}
+            aria-label="Clear search"
+            className="grid size-9 shrink-0 place-items-center rounded text-ink-faint hover:text-ink"
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        )}
+        <button
+          type="submit"
+          aria-label="Search"
+          className={`btn btn-ink h-full min-h-0 shrink-0 rounded ${large ? 'px-4 text-base sm:px-6' : ''}`}
+        >
+          {large ? 'Search' : <Search aria-hidden className="size-4" />}
+        </button>
       </div>
       {isTooLong && (
-        <p className="text-xs text-red-600 mt-1 pl-2">
-          Query is {value.length} characters (maximum is 300).
+        <p role="alert" className="mt-2 text-sm text-danger">
+          That description is {value.length} characters long. Shorten it to {MAX_LENGTH} or fewer.
         </p>
       )}
     </form>

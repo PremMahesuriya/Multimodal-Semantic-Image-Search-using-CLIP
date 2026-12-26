@@ -32,6 +32,11 @@ export interface SearchFilters {
   min_height?: number;
 }
 
+export interface FolderInfo {
+  name: string;
+  count: number;
+}
+
 export interface SearchResponse {
   query: string;
   model_id: string;

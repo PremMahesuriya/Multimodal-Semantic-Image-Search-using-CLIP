@@ -4,6 +4,7 @@ import type {
   ErrorResponse,
   IngestStatusResponse,
   SearchFilters,
+  FolderInfo,
   FeedbackResponse,
   FeedbackStatsResponse,
   FeedbackExportResponse,
@@ -74,6 +75,11 @@ export const api = {
 
     const res = await fetch(`/api/search?${params.toString()}`, { signal });
     return handleResponse<SearchResponse>(res);
+  },
+
+  async getFolders(signal?: AbortSignal): Promise<FolderInfo[]> {
+    const res = await fetch('/api/folders', { signal });
+    return handleResponse<FolderInfo[]>(res);
   },
 
   async searchSimilar(

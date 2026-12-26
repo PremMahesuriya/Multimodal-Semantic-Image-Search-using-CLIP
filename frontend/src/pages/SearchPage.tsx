@@ -1,517 +1,288 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { SearchBar } from '../components/SearchBar';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { api } from '../api/client';
+import { EmptyLibrary } from '../components/EmptyLibrary';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { ExampleStrip } from '../components/ExampleStrip';
+import { FilterBar } from '../components/FilterBar';
+import type { ViewMode } from '../components/ImageCard';
 import { IndexStatusPill } from '../components/IndexStatusPill';
+import { Lightbox } from '../components/Lightbox';
+import { NoResults } from '../components/NoResults';
 import { ResultGrid } from '../components/ResultGrid';
 import { ResultMeta } from '../components/ResultMeta';
-import { Lightbox } from '../components/Lightbox';
-import { EmptyLibrary } from '../components/EmptyLibrary';
-import { NoResults } from '../components/NoResults';
-import { ErrorBanner } from '../components/ErrorBanner';
-import { FilterBar } from '../components/FilterBar';
+import { SearchBar } from '../components/SearchBar';
 import { UploadModal } from '../components/UploadModal';
-import { useTheme } from '../hooks/useTheme';
-import type { ViewMode } from '../components/ImageCard';
-import type { SearchFilters } from '../api/types';
-import { SEARCH_CATEGORIES, EXAMPLE_QUERIES } from '../lib/examples';
-import { useSearch, useHealth } from '../hooks/useSearch';
-import { api } from '../api/client';
-import {
-  Camera,
-  Terminal,
-  Laptop,
-  Mountain,
-  FileCode,
-  ThumbsUp,
-  ArrowRight,
-  FolderOpen,
-  Plus,
-  Upload,
-} from 'lucide-react';
+import { useFeedback } from '../hooks/useFeedback';
+import { similarImageId, useHealth, useSearch } from '../hooks/useSearch';
+import { useSearchUrl } from '../hooks/useSearchUrl';
+import { FEATURED_QUERIES, MORE_QUERIES } from '../lib/examples';
+import { hasActiveFilters, photoCount } from '../lib/format';
+
+const PAGE_SIZE = 24;
+const MAX_RESULTS = 96; // The API returns at most 100
+const MIN_PHOTOS_FOR_EXAMPLES = 50; // In a smaller library the examples would show unrelated photos
+const VIEW_MODES: ViewMode[] = ['comfortable', 'compact', 'list'];
+const VIEW_MODE_KEY = 'clipsearch-view-mode';
 
 export const SearchPage: React.FC = () => {
-  // Ensure pure light theme
-  useTheme();
+  const { query, filters, isDevMode, navigate } = useSearchUrl();
+  const similarId = similarImageId(query);
+  const isTextQuery = query.length > 0 && similarId === null;
 
-  // 1. Read query and dev mode from URL
-  const [urlParams, setUrlParams] = useState(() => new URLSearchParams(window.location.search));
-  const activeQuery = urlParams.get('q') || '';
-  const isDevMode = urlParams.get('dev') === '1';
-
-  // View mode preference stored in localStorage
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    return (localStorage.getItem('clipsearch-view-mode') as ViewMode) || 'comfortable';
-  });
-
-  const handleViewModeChange = (mode: ViewMode) => {
-    setViewMode(mode);
-    localStorage.setItem('clipsearch-view-mode', mode);
-  };
-
-  const getFiltersFromParams = (params: URLSearchParams): SearchFilters => {
-    const folder = params.get('folder') || undefined;
-    const orientation = (params.get('orientation') as SearchFilters['orientation']) || undefined;
-    const min_width = params.get('min_width') ? parseInt(params.get('min_width')!, 10) : undefined;
-    const min_height = params.get('min_height') ? parseInt(params.get('min_height')!, 10) : undefined;
-    return { folder, orientation, min_width, min_height };
-  };
-
-  const [filters, setFilters] = useState<SearchFilters>(() =>
-    getFiltersFromParams(new URLSearchParams(window.location.search))
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    () => VIEW_MODES.find((mode) => mode === localStorage.getItem(VIEW_MODE_KEY)) ?? 'comfortable'
   );
-
-  // Controlled input value
-  const [inputValue, setInputValue] = useState(activeQuery);
-
-  // Lightbox state
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-
-  // Upload modal state
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-
-  // Feedback state
-  const [feedbackMap, setFeedbackMap] = useState<Record<number, number>>({});
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [hideDuplicates, setHideDuplicates] = useState(false);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
-  // Global keyboard shortcuts for view switching (1, 2, 3)
+  const { data: health, isError: isOffline } = useHealth();
+  const { data, isLoading, isPlaceholderData, isError, error, refetch } = useSearch(
+    query,
+    limit,
+    filters,
+    hideDuplicates
+  );
+  const { ratings, rate } = useFeedback(query, isTextQuery);
+
+  const results = data?.results ?? [];
+  const isLibraryEmpty = health?.indexed_images === 0;
+  const openItem = openIndex === null ? undefined : results[openIndex];
+  const ratedCount = Object.values(ratings).filter(Boolean).length;
+
+  const changeViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+  };
+
+  const goTo = (newQuery: string, newFilters = filters) => {
+    setLimit(PAGE_SIZE);
+    setOpenIndex(null);
+    navigate(newQuery, newFilters);
+  };
+
+  const search = (newQuery: string) => {
+    goTo(newQuery);
+    window.scrollTo(0, 0);
+  };
+  const goHome = () => goTo('', {});
+  // A similar-photos link opened directly has no earlier page to return to
+  const goBack = () => (window.history.length > 1 ? window.history.back() : goHome());
+  const findSimilar = (imageId: number) => search(`similar:${imageId}`);
+
+  // 1, 2 and 3 switch between large photos, small photos and list
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
-      if (isInput || lightboxIndex !== null || isUploadModalOpen) return;
-
-      if (e.key === '1') {
-        handleViewModeChange('comfortable');
-      } else if (e.key === '2') {
-        handleViewModeChange('compact');
-      } else if (e.key === '3') {
-        handleViewModeChange('list');
-      }
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName ?? '');
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+      const mode = VIEW_MODES[Number(e.key) - 1];
+      if (mode) changeViewMode(mode);
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, isUploadModalOpen]);
-
-  // Load feedback for active query
-  useEffect(() => {
-    let cancelled = false;
-    if (activeQuery.trim()) {
-      api.getQueryFeedback(activeQuery)
-        .then((data) => {
-          if (!cancelled && data) {
-            const numMap: Record<number, number> = {};
-            for (const [k, v] of Object.entries(data)) {
-              numMap[parseInt(k, 10)] = v;
-            }
-            setFeedbackMap(numMap);
-          }
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeQuery]);
-
-  const handleFeedback = async (imageId: number, rating: number) => {
-    setFeedbackMap((prev) => ({
-      ...prev,
-      [imageId]: rating,
-    }));
-    try {
-      await api.submitFeedback(activeQuery, imageId, rating);
-    } catch (err) {
-      console.error('Failed to submit feedback:', err);
-    }
-  };
+  }, []);
 
   const handleExportFeedback = async () => {
     try {
-      const res = await api.exportFeedback();
-      setExportStatus(`Exported ${res.exported_queries} query set(s)!`);
-      setTimeout(() => setExportStatus(null), 4000);
+      const { exported_queries } = await api.exportFeedback();
+      setExportStatus(`Exported ${exported_queries} ${exported_queries === 1 ? 'query' : 'queries'}`);
     } catch {
-      setExportStatus('Failed to export feedback.');
-      setTimeout(() => setExportStatus(null), 4000);
+      setExportStatus('Export failed');
     }
-  };
-
-  // Sync state if user navigates back/forward
-  useEffect(() => {
-    const handlePopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      setUrlParams(params);
-      setInputValue(params.get('q') || '');
-      setFilters(getFiltersFromParams(params));
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Update URL helper
-  const updateUrl = useCallback((newQuery: string, newFilters: SearchFilters) => {
-    const params = new URLSearchParams(window.location.search);
-    if (newQuery.trim().length > 0) {
-      params.set('q', newQuery.trim());
-    } else {
-      params.delete('q');
-    }
-
-    if (newFilters.folder) {
-      params.set('folder', newFilters.folder);
-    } else {
-      params.delete('folder');
-    }
-
-    if (newFilters.orientation) {
-      params.set('orientation', newFilters.orientation);
-    } else {
-      params.delete('orientation');
-    }
-
-    if (newFilters.min_width) {
-      params.set('min_width', newFilters.min_width.toString());
-    } else {
-      params.delete('min_width');
-    }
-
-    if (newFilters.min_height) {
-      params.set('min_height', newFilters.min_height.toString());
-    } else {
-      params.delete('min_height');
-    }
-
-    const newRelativePathQuery = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
-    window.history.pushState(null, '', newRelativePathQuery);
-    setUrlParams(params);
-  }, []);
-
-  // API hooks
-  const { data: health, isLoading: isHealthLoading } = useHealth();
-  const {
-    data: searchData,
-    isLoading: isSearchLoading,
-    isPlaceholderData,
-    isError,
-    error,
-    refetch,
-  } = useSearch(activeQuery, 24, filters);
-
-  const handleSearchSubmit = (queryToSearch: string) => {
-    setInputValue(queryToSearch);
-    updateUrl(queryToSearch, filters);
-  };
-
-  const handleFiltersChange = (newFilters: SearchFilters) => {
-    setFilters(newFilters);
-    updateUrl(activeQuery, newFilters);
-  };
-
-  const handleFindSimilar = (imageId: number) => {
-    handleSearchSubmit(`similar:${imageId}`);
-  };
-
-  const handleClear = () => {
-    setInputValue('');
-    setFeedbackMap({});
-    updateUrl('', filters);
-  };
-
-  const hasActiveQuery = activeQuery.trim().length > 0;
-  const isLibraryEmpty = !isHealthLoading && health?.indexed_images === 0;
-  const results = searchData?.results || [];
-
-  const getCategoryIcon = (iconName: string) => {
-    switch (iconName) {
-      case 'terminal':
-        return <Terminal className="w-4 h-4 text-gray-500" />;
-      case 'laptop':
-        return <Laptop className="w-4 h-4 text-gray-500" />;
-      case 'mountain':
-        return <Mountain className="w-4 h-4 text-gray-500" />;
-      case 'camera':
-        return <Camera className="w-4 h-4 text-gray-500" />;
-      default:
-        return <FileCode className="w-4 h-4 text-gray-500" />;
-    }
+    setTimeout(() => setExportStatus(null), 4000);
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
-      {/* Crisp, Matte Navigation Bar */}
-      <header className="sticky top-0 z-30 w-full bg-[var(--surface)] border-b border-[var(--border)] px-4 sm:px-8 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          {/* Logo & Brand */}
-          <div
-            onClick={handleClear}
-            className="flex items-center gap-2.5 cursor-pointer select-none group flex-shrink-0"
+    <div className="flex min-h-screen flex-col">
+      <header className={query ? 'sticky top-0 z-30 border-b border-line bg-glass' : ''}>
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-8">
+          <a
+            href="/"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              goHome();
+            }}
+            className="flex items-center gap-2.5"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--surface-raised)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-primary)] group-hover:border-[var(--accent-blue)] transition-colors">
-              <Camera className="w-4 h-4 text-[var(--accent-blue)]" />
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
-                  ClipSearch
-                </span>
-                <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[10px] font-mono font-medium bg-blue-50 text-[var(--accent-blue)] border border-blue-200">
-                  10K+ Library
-                </span>
-              </div>
-            </div>
-          </div>
+            <img src="/favicon.svg" alt="" className="size-7" />
+            <span className="type-wide text-lg font-bold">ClipSearch</span>
+          </a>
 
-          {/* Active Query Header Search Bar */}
-          {hasActiveQuery && (
-            <div className="flex-1 max-w-xl mx-2 sm:mx-6">
-              <SearchBar
-                value={inputValue}
-                onChange={setInputValue}
-                onSubmit={handleSearchSubmit}
-                onClear={handleClear}
-                size="md"
-              />
+          {query && (
+            <div className="order-last w-full md:order-none md:w-auto md:max-w-2xl md:flex-1">
+              <SearchBar query={similarId === null ? query : ''} onSubmit={search} onClear={goHome} />
             </div>
           )}
 
-          {/* Right Controls: Add Images Button & Index Status */}
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition-colors shadow-xs cursor-pointer"
-              title="Upload image files or select a folder to index"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Add Images</span>
+          <div className="ml-auto flex items-center gap-3">
+            <IndexStatusPill />
+            <button type="button" onClick={() => setIsUploadOpen(true)} className="btn" aria-label="Add photos">
+              <Plus aria-hidden className="size-4" />
+              <span className="hidden sm:inline">Add photos</span>
             </button>
-            <IndexStatusPill devMode={isDevMode} />
           </div>
         </div>
       </header>
 
-      {/* Main Workspace Area */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 flex flex-col">
-        {/* Landing State Workspace */}
-        {!hasActiveQuery && (
-          <div className="my-auto py-8 sm:py-12 flex flex-col items-center max-w-3xl mx-auto w-full">
-            {/* Direct, Honest Headline */}
-            <div className="text-center mb-6">
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] mb-2">
-                Local Image & Visual Search
-              </h1>
-              <p className="text-sm text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
-                Search over 10,000 local photographs, scenes, objects, and visual assets by natural language description.
-              </p>
-            </div>
+      {!query ? (
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-8 pb-16 sm:px-8 sm:pt-14">
+          <h1 className="type-wide max-w-[17ch] text-[clamp(2.1rem,5vw,4rem)] leading-[1.02] font-bold text-balance">
+            Describe the photo you’re looking for
+          </h1>
+          <p className="mt-5 max-w-xl text-lg text-ink-soft">
+            {isLibraryEmpty || !health
+              ? 'ClipSearch finds photos by what they show, not by file name. '
+              : `ClipSearch looks through ${photoCount(health.indexed_images)} for what they show, not what they’re called. `}
+            Everything stays on this computer.
+          </p>
+          <div className="mt-8 max-w-3xl">
+            <SearchBar query="" onSubmit={search} onClear={() => {}} autoFocus large />
+          </div>
 
-            {/* Prominent Command Search Bar */}
-            <div className="w-full mb-3">
-              <SearchBar
-                value={inputValue}
-                onChange={setInputValue}
-                onSubmit={handleSearchSubmit}
-                onClear={handleClear}
-                autoFocus={true}
-                size="lg"
-                placeholder="(e.g., 'sunset over ocean', 'pink lotus in water', or 'people playing soccer')"
-              />
-            </div>
+          {isOffline && (
+            <p role="alert" className="mt-8 max-w-3xl rounded-md border border-danger bg-glass p-4">
+              <strong className="font-semibold text-danger">The ClipSearch server is not running.</strong> Start it with{' '}
+              <code>run_backend.bat</code>. This page connects by itself once the server is ready.
+            </p>
+          )}
 
-            {/* In-place Filter Bar */}
-            <div className="w-full mb-8">
-              <FilterBar
-                filters={filters}
-                onChange={handleFiltersChange}
-              />
+          {isLibraryEmpty && (
+            <div className="mt-14">
+              <EmptyLibrary onAddPhotos={() => setIsUploadOpen(true)} />
             </div>
+          )}
 
-            {/* Quick Browse & Upload Buttons */}
-            <div className="w-full flex flex-wrap items-center justify-center gap-2 mb-8">
-              <span className="text-xs text-[var(--text-dim)] font-medium mr-1 select-none">
-                Browse collections:
-              </span>
-              <button
-                type="button"
-                onClick={() => handleSearchSubmit('landscape')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>Landscapes</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSearchSubmit('nature')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
-              >
-                <Camera className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>Nature & Flowers</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSearchSubmit('city')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
-              >
-                <Terminal className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>City & Architecture</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsUploadModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] transition-all shadow-xs cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
-                <span>Upload / Select Folder</span>
-              </button>
-            </div>
-
-            {/* Categorized Discovery Cards */}
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-8">
-              {SEARCH_CATEGORIES.map((cat) => (
-                <div
-                  key={cat.name}
-                  className="keyword-card"
-                >
-                  <div className="flex items-center gap-2 mb-2.5">
-                    {getCategoryIcon(cat.icon)}
-                    <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                      {cat.name}
-                    </h3>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {cat.queries.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => handleSearchSubmit(q)}
-                        className="keyword-tag"
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Popular Query Chips */}
-            <div className="w-full text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-dim)] mb-2.5">
-                Suggested searches
-              </p>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {EXAMPLE_QUERIES.map((example) => (
+          {health && !isOffline && health.indexed_images >= MIN_PHOTOS_FOR_EXAMPLES && (
+            <section aria-labelledby="examples" className="mt-14 sm:mt-16">
+              <h2 id="examples" className="text-ink-soft">
+                What a sentence finds in your library
+              </h2>
+              <div className="mt-5 flex flex-col gap-9 md:-mr-8 md:gap-6">
+                {FEATURED_QUERIES.map((example) => (
+                  <ExampleStrip
+                    key={example}
+                    query={example}
+                    href={`?q=${encodeURIComponent(example)}`}
+                    onSelect={search}
+                  />
+                ))}
+              </div>
+              <p className="mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-2">
+                <span className="text-ink-soft">Or try</span>
+                {MORE_QUERIES.map((example) => (
                   <button
                     key={example}
                     type="button"
-                    onClick={() => handleSearchSubmit(example)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:border-[var(--accent-blue)] hover:bg-blue-50/40 transition-all shadow-xs cursor-pointer"
+                    onClick={() => search(example)}
+                    className="py-1 font-semibold underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink"
                   >
-                    <span>"{example}"</span>
-                    <ArrowRight className="w-2.5 h-2.5 text-[var(--text-dim)]" />
+                    {example}
                   </button>
                 ))}
+              </p>
+            </section>
+          )}
+        </main>
+      ) : (
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-6 pb-16 sm:px-8">
+          {similarId === null ? (
+            <h1 className="sr-only">Photos for “{query}”</h1>
+          ) : (
+            <div className="mb-6 flex flex-wrap items-center gap-4">
+              <img src={`/api/images/${similarId}/thumb`} alt="" className="h-20 rounded-[2px] ring-4 ring-marker" />
+              <div>
+                <h1 className="type-wide text-2xl font-semibold">Photos similar to this one</h1>
+                <label className="mt-1.5 inline-flex items-center gap-2 text-sm text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={hideDuplicates}
+                    onChange={(e) => setHideDuplicates(e.target.checked)}
+                    className="size-4 accent-ink"
+                  />
+                  Hide near-duplicates
+                </label>
               </div>
+              <button type="button" onClick={goBack} className="btn sm:ml-auto">
+                <ArrowLeft aria-hidden className="size-4" />
+                Back
+              </button>
             </div>
+          )}
 
-            {/* Empty Library Notice (if 0 images indexed) */}
-            {isLibraryEmpty && <EmptyLibrary />}
-          </div>
-        )}
-
-        {/* Results View */}
-        {hasActiveQuery && (
-          <div className="w-full space-y-3.5 mb-6">
-            {/* Secondary Toolbar: Filters & Metrics */}
-            <div className="w-full flex flex-col gap-2.5">
-              <FilterBar
-                filters={filters}
-                onChange={handleFiltersChange}
-                resultCount={results.length}
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <ResultMeta
-                  count={results.length}
-                  tookMs={searchData?.took_ms ?? 0}
-                  modelId={searchData?.model_id}
-                  devMode={isDevMode}
-                  viewMode={viewMode}
-                  onViewModeChange={handleViewModeChange}
-                />
-
-                {Object.keys(feedbackMap).length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleExportFeedback}
-                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--surface-raised)] border border-[var(--border)] text-[var(--text)] hover:bg-gray-200 transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
-                      title="Export relevance feedback pairs to evaluation benchmark"
-                    >
-                      <ThumbsUp className="w-3 h-3 text-[var(--success)]" />
-                      <span>Export Feedback ({Object.keys(feedbackMap).length})</span>
-                    </button>
-                    {exportStatus && (
-                      <span className="text-xs font-medium text-[var(--success)]">
-                        {exportStatus}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Error Banner */}
-            {isError && (
-              <ErrorBanner
-                message={error?.message || 'Failed to fetch search results from server'}
-                onRetry={() => refetch()}
-              />
-            )}
-
-            {/* No Results Fallback */}
-            {!isSearchLoading && !isError && results.length === 0 && (
-              <NoResults
-                query={activeQuery}
-                onClearFilters={() => handleFiltersChange({})}
-                hasFilters={!!(filters.folder || filters.orientation || filters.min_width)}
-              />
-            )}
-
-            {/* Result Grid with View Mode Support */}
-            <ResultGrid
-              results={results}
-              onOpen={(idx) => setLightboxIndex(idx)}
-              onFindSimilar={handleFindSimilar}
-              onFeedback={handleFeedback}
-              feedbackMap={feedbackMap}
-              isLoading={isSearchLoading}
-              isPreviousData={isPlaceholderData}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <FilterBar filters={filters} onChange={(newFilters) => goTo(query, newFilters)} />
+            <ResultMeta
+              count={results.length}
+              tookMs={data?.took_ms}
+              modelId={data?.model_id}
               devMode={isDevMode}
               viewMode={viewMode}
+              onViewModeChange={changeViewMode}
             />
           </div>
-        )}
-      </main>
 
-      {/* Lightbox Modal */}
-      {lightboxIndex !== null && (
-        <Lightbox
-          items={results}
-          currentIndex={lightboxIndex}
-          onClose={() => setLightboxIndex(null)}
-          onNavigate={(newIdx) => setLightboxIndex(newIdx)}
-          onFindSimilar={handleFindSimilar}
-          onFeedback={handleFeedback}
-          rating={results[lightboxIndex] ? feedbackMap[results[lightboxIndex].id] || 0 : 0}
-          devMode={isDevMode}
-        />
+          {isDevMode && ratedCount > 0 && (
+            <div className="mb-5 flex items-center gap-3 text-sm">
+              <button
+                type="button"
+                onClick={handleExportFeedback}
+                className="btn"
+                title="Add good matches to the evaluation queries"
+              >
+                Export feedback ({ratedCount})
+              </button>
+              <span role="status">{exportStatus}</span>
+            </div>
+          )}
+
+          {isError && (
+            <div className="mb-6">
+              <ErrorBanner message={error.message} onRetry={() => refetch()} />
+            </div>
+          )}
+          {!isLoading && !isError && results.length === 0 && (
+            <NoResults hasFilters={hasActiveFilters(filters)} onClearFilters={() => goTo(query, {})} />
+          )}
+
+          <ResultGrid
+            results={results}
+            ratings={ratings}
+            viewMode={viewMode}
+            isLoading={isLoading}
+            isStale={isPlaceholderData}
+            devMode={isDevMode}
+            onOpen={setOpenIndex}
+            onFindSimilar={findSimilar}
+            onFeedback={isTextQuery ? rate : undefined}
+          />
+
+          {results.length >= limit && limit < MAX_RESULTS && (
+            <div className="mt-10 flex justify-center">
+              <button type="button" onClick={() => setLimit(limit + PAGE_SIZE)} className="btn px-6">
+                Show more
+              </button>
+            </div>
+          )}
+        </main>
       )}
 
-      {/* Upload Modal */}
-      <UploadModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-      />
+      {openItem && openIndex !== null && (
+        <Lightbox
+          items={results}
+          currentIndex={openIndex}
+          rating={ratings[openItem.id] ?? 0}
+          devMode={isDevMode}
+          onClose={() => setOpenIndex(null)}
+          onNavigate={setOpenIndex}
+          onFindSimilar={findSimilar}
+          onFeedback={isTextQuery ? rate : undefined}
+        />
+      )}
+      {isUploadOpen && <UploadModal onClose={() => setIsUploadOpen(false)} />}
     </div>
   );
 };
