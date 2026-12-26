@@ -122,11 +122,12 @@ Concurrency: decoding in a `ThreadPoolExecutor` (I/O + Pillow release the GIL fo
 
 ### 4.4 SearchService (`search.py`)
 1. **Hybrid Retrieval**:
-   - `qvec = embedder.encode_text([q])[0]` (OpenCLIP ViT-B-16).
+   - `qvec = embedder.encode_query(q)` (OpenCLIP ViT-B-32).
    - Candidate generation: semantic search against in-memory `NumpyIndex` (top-$k \times 4$).
    - Exact text matching: SQLite FTS5 query against `images_fts` (EasyOCR screenshot text).
 2. **Reciprocal Rank Fusion (RRF)**:
    - Fuses semantic rank and OCR text rank: $\text{RRF} = \sum \frac{w_m}{60 + \text{rank}_m}$.
+   - A text match weighs 1.0, the same as an image match, when the photo has all of the query's words, and 0.25 when it has only some.
    - Labels result `match_type`: `hybrid`, `exact_text`, or `semantic`.
 3. **Multi-Crop Pooling** (`embedding.py`):
    - For tall screenshots ($h/w \ge 1.6$) and panoramas ($w/h \ge 1.8$), extracts 3 spatial crops (top/center/bottom or left/center/right), mean-pools, and L2-renormalizes to prevent center-crop truncation.
@@ -154,7 +155,7 @@ CREATE TABLE images (
 
 CREATE TABLE embeddings (
   image_id   INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
-  model_id   TEXT NOT NULL,                 -- e.g. 'ViT-B-16:openai'
+  model_id   TEXT NOT NULL,                 -- e.g. 'ViT-B-32:laion2b_s34b_b79k'
   dim        INTEGER NOT NULL,
   vector     BLOB NOT NULL,                 -- float32, L2-normalised, little-endian
   PRIMARY KEY (image_id, model_id)
@@ -186,7 +187,7 @@ Base path `/api`. All JSON unless noted. Errors use `{ "error": { "code": str, "
 
 ### `GET /api/health`
 ```json
-{ "status": "ok", "model_id": "ViT-B-16:openai", "indexed_images": 6365 }
+{ "status": "ok", "model_id": "ViT-B-32:laion2b_s34b_b79k", "indexed_images": 10767 }
 ```
 
 ### `GET /api/search?q=<text>&k=24&folder=<folder>&orientation=<orientation>&min_width=<w>&min_height=<h>`
@@ -197,7 +198,7 @@ Base path `/api`. All JSON unless noted. Errors use `{ "error": { "code": str, "
 ```json
 {
   "query": "dog catching a frisbee on a beach",
-  "model_id": "ViT-B-16:openai",
+  "model_id": "ViT-B-32:laion2b_s34b_b79k",
   "took_ms": 18,
   "results": [
     {
@@ -214,7 +215,7 @@ Base path `/api`. All JSON unless noted. Errors use `{ "error": { "code": str, "
   ]
 }
 ```
-> `score` is cosine similarity, **not** a probability. For ViT-B-16 CLIP, good matches often sit around 0.22–0.35. Exact text matches or hybrid RRF matches receive boosted display scores.
+> `score` is cosine similarity, **not** a probability. For ViT-B-32 CLIP, good matches often sit around 0.22–0.35. Exact text matches or hybrid RRF matches receive boosted display scores.
 
 ### `GET /api/images/{id}/thumb` → `image/jpeg`
 ### `GET /api/images/{id}/file` → original bytes, correct `Content-Type`
@@ -288,13 +289,17 @@ Merges all positive feedback pairs into the ground-truth eval queries JSON file 
 [
   {
     "query": "whiteboard with a network diagram",
-    "relevant": ["screens/2024-03/wb_01.png", "screens/2024-03/wb_02.png"]
+    "type": "photo",
+    "relevant": ["screens/2024-03/wb_01.png", "screens/2024-03/wb_02.png"],
+    "not_relevant": ["screens/2024-03/desk_07.png"]
   }
 ]
 ```
 - `relevant` = library-relative paths of *all* images you consider correct (be generous but honest).
-- `run_eval.py` embeds each query, searches the active model, resolves `relevant` to image IDs via content hash/path, and prints **recall@1/5/10, MRR**, plus the worst 5 queries with their top results for manual inspection.
-- Output is appended to `docs/eval-results.md` with the `model_id` and date so model comparisons are reproducible.
+- `type` is `photo` or `screenshot` (a query about text in the image). `not_relevant` = images judged wrong, so results nobody has judged can be counted.
+- `run_eval.py` runs each query through the app's own search and prints **Hit@1/5/10** (called recall@k in the PRD), **MRR** and **P@10**, plus the queries whose first result is wrong. `--compare` also measures simpler methods.
+- `eval/review.py` builds a local page for checking and correcting the answers by eye.
+- With `--save`, output is appended to `docs/eval-results.md` with the `model_id` and date so model comparisons are reproducible.
 - Keep ≥ 30 queries; include "hard" cases deliberately (negation, counting, text-in-image, colour+object pairs).
 
 ## 10. Configuration (env vars)

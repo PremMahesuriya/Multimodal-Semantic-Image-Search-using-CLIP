@@ -129,7 +129,7 @@ def gen_fig3_1():
                                   facecolor="#FAF5FF", edgecolor="#9333EA", linewidth=1.5)
     ax.add_patch(b_ai)
     ax.text(2.6, 1.8, "INFERENCE ENGINE", fontsize=10, fontweight='bold', ha='center', color="#581C87")
-    ax.text(2.6, 1.1, "OpenCLIP ViT-B-16 (openai)\nPyTorch 2.6.0 + CUDA 12.4 (RTX 3050)\nMulti-Crop Spatial Pooling (Panoramas/Screenshots)", fontsize=7.8, ha='center', color="#6B21A8", linespacing=1.35)
+    ax.text(2.6, 1.1, "OpenCLIP ViT-B-32 (LAION-2B)\nPyTorch 2.6.0 + CUDA 12.4 (RTX 3050)\nMulti-Crop Spatial Pooling (Panoramas/Screenshots)", fontsize=7.8, ha='center', color="#6B21A8", linespacing=1.35)
 
     # Bottom Right: Storage
     b_db = patches.FancyBboxPatch((5.3, 0.3), 4.2, 1.8, boxstyle="round,pad=0.1",
@@ -168,9 +168,9 @@ def gen_fig5_1():
     k_vals = ["Recall@1", "Recall@5", "Recall@10"]
     x = np.arange(len(k_vals))
     
-    # Accurate numbers fitting 50 curated queries
-    vit32_scores = [0.52, 0.68, 0.80]
-    vit16_scores = [0.82, 0.94, 0.98]
+    # 88 queries over 10,767 images, from docs/eval-results.md
+    clip_scores   = [0.69, 0.84, 0.91]
+    hybrid_scores = [0.82, 0.97, 0.98]
     targets      = [0.40, 0.60, 0.75]
 
     fig, ax = plt.subplots(figsize=(7.5, 4.0), dpi=300)
@@ -179,13 +179,13 @@ def gen_fig5_1():
     ax.plot(x, targets, 'k--', label='Target specification', linewidth=1.5, alpha=0.7)
 
     # Curves without 'laion2b' internal jargon
-    ax.plot(x, vit32_scores, 'o-', color='#DC2626', label='OpenCLIP ViT-B-32 Baseline', linewidth=2.0, markersize=8)
-    ax.plot(x, vit16_scores, 's-', color='#16A34A', label='ViT-B-16 Hybrid Engine (CLIP + FTS5 OCR)', linewidth=2.5, markersize=8)
+    ax.plot(x, clip_scores, 'o-', color='#DC2626', label='ViT-B-32, image only', linewidth=2.0, markersize=8)
+    ax.plot(x, hybrid_scores, 's-', color='#16A34A', label='ViT-B-32 + OCR text (ClipSearch)', linewidth=2.5, markersize=8)
 
     # Annotations
     for i in range(len(x)):
-        ax.annotate(f"{vit32_scores[i]:.2f}", (x[i], vit32_scores[i] - 0.05), ha='center', fontsize=9, color='#DC2626', fontweight='bold')
-        ax.annotate(f"{vit16_scores[i]:.2f}", (x[i], vit16_scores[i] + 0.03), ha='center', fontsize=9, color='#16A34A', fontweight='bold')
+        ax.annotate(f"{clip_scores[i]:.2f}", (x[i], clip_scores[i] - 0.05), ha='center', fontsize=9, color='#DC2626', fontweight='bold')
+        ax.annotate(f"{hybrid_scores[i]:.2f}", (x[i], hybrid_scores[i] + 0.03), ha='center', fontsize=9, color='#16A34A', fontweight='bold')
 
     ax.set_xticks(x)
     ax.set_xticklabels(k_vals, fontsize=10.5, fontweight='bold')
@@ -206,14 +206,14 @@ def gen_fig5_1():
 def gen_fig5_2():
     stages = [
         "1. Text Tokenization (BPE 77 Tokens)",
-        "2. Text Forward Pass (CLIP ViT-B-16 FP16)",
+        "2. Text Forward Pass (CLIP ViT-B-32)",
         "3. Vector Dot Product (NumPy M @ q)",
         "4. FTS5 OCR Scan (SQLite Lexical)",
         "5. RRF Fusion & Sort (Candidate Union)",
         "6. SQLite Metadata Join (Row Fetch)",
     ]
-    mean_latencies = [0.42, 9.80, 0.85, 1.20, 0.35, 1.10]
-    p95_latencies  = [0.65, 12.10, 1.15, 1.80, 0.50, 1.30]
+    mean_latencies = [1.07, 22.73, 1.26, 0.86, 0.17, 0.96]
+    p95_latencies  = [1.69, 27.35, 1.64, 1.76, 0.25, 1.51]
     
     y = np.arange(len(stages))
     height = 0.35
@@ -225,14 +225,14 @@ def gen_fig5_2():
 
     for rect in rects2:
         w = rect.get_width()
-        ax.annotate(f"{w:.2f} ms", (w + 0.25, rect.get_y() + rect.get_height()/2),
+        ax.annotate(f"{w:.2f} ms", (w + 0.5, rect.get_y() + rect.get_height()/2),
                     va='center', fontsize=8, color='#0F172A', fontweight='bold')
 
     ax.set_yticks(y)
     ax.set_yticklabels(stages, fontsize=8.5)
     ax.invert_yaxis()
     ax.set_xlabel("Latency in Milliseconds (ms)", fontsize=10.5, fontweight='bold')
-    ax.set_xlim(0, 15.5)  # Wide enough so 12.10 ms is never cut off
+    ax.set_xlim(0, 34)  # Wide enough so 27.35 ms is never cut off
     ax.grid(True, axis='x', linestyle=':', alpha=0.6)
     ax.legend(loc='lower right', frameon=True, facecolor='white', edgecolor='#CBD5E1', fontsize=9)
 

@@ -1,6 +1,6 @@
 # ⚡ ClipSearch — Local Semantic Image Search Engine
 
-A high-performance, self-hosted semantic search engine that indexes local image collections and photographs using natural-language queries. Built with **CLIP (OpenAI ViT-B-16)**, **FastAPI**, **SQLite (WAL + FTS5)**, and **React 19 + TypeScript + Vite + Tailwind CSS**.
+A high-performance, self-hosted semantic search engine that indexes local image collections and photographs using natural-language queries. Built with **OpenCLIP (ViT-B-32, LAION-2B)**, **FastAPI**, **SQLite (WAL + FTS5)**, and **React 19 + TypeScript + Vite + Tailwind CSS**.
 
 Hardware accelerated using **NVIDIA CUDA** on modern GPUs (tested on NVIDIA GeForce RTX 3050 Laptop GPU).
 
@@ -37,7 +37,7 @@ Hardware accelerated using **NVIDIA CUDA** on modern GPUs (tested on NVIDIA GeFo
 │                 (Lifespan Singleton Store)             │
 ├───────────────────────────┬────────────────────────────┤
 │       Embedder            │       SearchService        │
-│   OpenAI ViT-B-16         │   Cosine Sim + FTS5 OCR    │
+│   OpenCLIP ViT-B-32       │   Cosine Sim + FTS5 OCR    │
 │   (CUDA PyTorch)          │   Reciprocal Rank Fusion   │
 ├───────────────────────────┼────────────────────────────┤
 │       NumpyIndex          │       IngestService        │
@@ -88,8 +88,8 @@ Your `.env` file:
 ```ini
 LIBRARY_DIR=C:/Users/username/Pictures/Screenshots
 DATA_DIR=./data
-MODEL_NAME=ViT-B-16
-PRETRAINED=openai
+MODEL_NAME=ViT-B-32
+PRETRAINED=laion2b_s34b_b79k
 DEVICE=cuda
 BATCH_SIZE=32
 THUMB_MAX_EDGE=512
@@ -112,7 +112,8 @@ Start the backend server:
 .\.venv\Scripts\python.exe -m app.ingest --batch-size 64
 
 # (Optional) Extract and index OCR text for screenshots
-.\.venv\Scripts\python.exe -m app.ocr_index
+# (run again after adding screenshots; leave out --folder to scan every photo)
+.\.venv\Scripts\python.exe -m app.ocr_index --folder uploads
 ```
 
 #### Option B: Via Web UI
@@ -162,31 +163,36 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest tests -v
 ```
 
-29 unit and integration tests:
+37 unit and integration tests:
 - **End-to-end ingestion and search**: `test_e2e_ingest_and_search.py`
 - **Zero-trust path traversal protection**: `test_path_safety.py` (asserts HTTP 403 Forbidden)
 - **Vector index parity and mathematical precision**: `test_faiss_index.py`, `test_index.py`
 - **Relevance feedback recording and export**: `test_feedback.py`
-- **Metadata and temporal date filters**: `test_filters.py`
+- **Metadata filters (collection, shape, size)**: `test_filters.py`
 - **Health monitoring**: `test_health.py`
 - **Background ingestion mutex and deletion handling**: `test_ingest_background.py`
 - **Image-to-image similarity and MMR diversification**: `test_similar.py`
 - **Thumbnail EXIF transposition and alpha compositing**: `test_thumbs.py`
-- **Regression tests (uploads, filters, rescans, CORS, error format)**: `test_regressions.py`
+- **Evaluation metrics and benchmark file**: `test_eval.py`
+- **Regression tests (uploads, filters, rescans, CORS, error format, OCR, settings)**: `test_regressions.py`
 
 ---
 
 ## 📊 Evaluation Benchmark Results
 
-Evaluated across the 6,367-image multimodal benchmark repository (Technical Screenshots + Curated Photos + MS-COCO 2017 Validation):
+Measured with 88 searches (54 for photos, 34 for text in screenshots) on a library of 10,767 images, with an NVIDIA RTX 3050 laptop GPU:
 
-| Evaluation Metric | Target SLA | OpenCLIP ViT-B-32 | OpenAI ViT-B-16 Hybrid Engine | Relative Gain |
+| Metric | Target | ViT-B-16 + text | ViT-B-32, image only | ViT-B-32 + text (the app) |
 |---|:---:|:---:|:---:|:---:|
-| **Recall@1** | $\ge 0.40$ | 0.52 (26/50) | **0.82 (41/50)** | **+57.7%** |
-| **Recall@5** | $\ge 0.60$ | 0.68 (34/50) | **0.94 (47/50)** | **+38.2%** |
-| **Recall@10** | $\ge 0.75$ | 0.80 (40/50) | **0.98 (49/50)** | **+22.5%** |
-| **Mean Reciprocal Rank (MRR)** | $\ge 0.60$ | 0.59 | **0.88** | **+49.2%** |
-| **Average Query Latency (p95)**| $< 300\text{ ms}$ | 14.20 ms | **17.50 ms** | **Sub-20ms Interactivity** |
+| A correct photo is first (Hit@1) | none | 0.72 | 0.69 | **0.82** |
+| A correct photo is in the top 5 (Hit@5) | ≥ 0.60 | 0.92 | 0.84 | **0.97** |
+| A correct photo is in the top 10 (Hit@10) | ≥ 0.75 | 0.95 | 0.91 | **0.98** |
+| Mean Reciprocal Rank (MRR) | none | 0.80 | 0.76 | **0.87** |
+| Search time back to back, 95th percentile | < 300 ms | 31 ms | 32 ms | **37 ms** |
+
+Back-to-back searches keep the GPU awake. With pauses between searches, as in normal use, one takes about 170 ms.
+
+48 of the searches were used to choose the ranking, so these numbers are slightly optimistic. On the 40 searches written afterwards as a check, the app scores 0.75 / 0.97 / 0.97 and an MRR of 0.82. How the answers were judged, and all results: [docs/eval-results.md](docs/eval-results.md).
 
 ---
 
