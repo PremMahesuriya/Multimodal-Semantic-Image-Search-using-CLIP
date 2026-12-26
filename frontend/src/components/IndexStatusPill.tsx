@@ -9,27 +9,25 @@ import type { IngestStatusResponse } from '../api/types';
 export const IndexStatusPill: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: health, isLoading, isError } = useHealth();
-  const [isPolling, setIsPolling] = useState(false);
+  const [isScanShown, setIsScanShown] = useState(false);
   const [isTriggering, setIsTriggering] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
 
-  const { data: ingestStatus } = useIngestStatus(isPolling);
+  const { data: ingestStatus } = useIngestStatus(isScanShown);
+  const scanState = isScanShown ? ingestStatus?.state : undefined;
+  const isScanDone = scanState === 'completed' || scanState === 'failed';
+  const isPolling = isScanShown && !isScanDone;
 
+  // Refresh everything a scan can change, then show its outcome for a few seconds
   useEffect(() => {
-    if (ingestStatus?.state === 'completed') {
-      setIsPolling(false);
-      queryClient.invalidateQueries({ queryKey: ['health'] });
-      queryClient.invalidateQueries({ queryKey: ['search'] });
-      queryClient.invalidateQueries({ queryKey: ['folders'] });
-      setSuccessToast(`Scan finished: ${ingestStatus.embedded} new`);
-      setTimeout(() => setSuccessToast(null), 3000);
-    } else if (ingestStatus?.state === 'failed') {
-      setIsPolling(false);
-      setErrorMessage('Scan failed');
-      setTimeout(() => setErrorMessage(null), 4000);
-    }
-  }, [ingestStatus?.state, ingestStatus?.embedded, queryClient]);
+    if (!isScanDone) return;
+    for (const key of ['health', 'search', 'folders']) queryClient.invalidateQueries({ queryKey: [key] });
+    const timer = setTimeout(() => setIsScanShown(false), 4000);
+    return () => clearTimeout(timer);
+  }, [isScanDone, queryClient]);
+
+  const failure = errorMessage ?? (scanState === 'failed' ? 'Scan failed' : null);
+  const success = scanState === 'completed' ? `Scan finished: ${ingestStatus?.embedded ?? 0} new` : null;
 
   const handleReindex = async () => {
     if (isPolling || isTriggering) return;
@@ -42,7 +40,7 @@ export const IndexStatusPill: React.FC = () => {
       queryClient.setQueryData<IngestStatusResponse>(['ingest-status'], {
         state: 'running', scanned: 0, embedded: 0, skipped: 0, failed: 0, total: 0,
       });
-      setIsPolling(true);
+      setIsScanShown(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not start the scan';
       setErrorMessage(msg);
@@ -74,8 +72,8 @@ export const IndexStatusPill: React.FC = () => {
 
   return (
     <div className="flex items-center gap-1">
-      <p role="status" className={`text-sm tabular-nums ${errorMessage ? 'text-danger' : 'text-ink-soft'}`}>
-        {errorMessage ?? successToast ?? photoCount(health?.indexed_images ?? 0)}
+      <p role="status" className={`text-sm tabular-nums ${failure ? 'text-danger' : 'text-ink-soft'}`}>
+        {failure ?? success ?? photoCount(health?.indexed_images ?? 0)}
       </p>
       <button
         type="button"

@@ -9,8 +9,8 @@ export default defineConfig({
     react(),
   ],
   server: {
-    host: true,
-    allowedHosts: true,
+    // Only this computer can connect. To open it to your network: npm run dev -- --host
+    host: '127.0.0.1',
     port: 5173,
     proxy: {
       '/api': {
