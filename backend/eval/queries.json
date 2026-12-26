@@ -3,7 +3,6 @@
     "query": "red sports car",
     "relevant": [
       "photos/red_sports_car.jpg",
-      "photos/test.jpg",
       "photos/yellow_supercar.jpg"
     ]
   },

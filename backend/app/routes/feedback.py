@@ -8,6 +8,7 @@ from app.db import (
     get_feedback_for_query,
     get_feedback_stats,
     export_feedback_to_eval_set,
+    get_image_by_id,
 )
 from app.schemas import (
     FeedbackRequest,
@@ -18,6 +19,8 @@ from app.schemas import (
 
 logger = logging.getLogger("clip_search.feedback")
 router = APIRouter(prefix="/api/feedback", tags=["feedback"])
+
+EVAL_QUERIES_PATH = Path(__file__).resolve().parent.parent.parent / "eval" / "queries.json"
 
 
 def _get_conn(request: Request) -> sqlite3.Connection:
@@ -37,6 +40,11 @@ async def submit_feedback(
 ) -> FeedbackResponse:
     """Records user relevance feedback (+1 for thumbs up, -1 for thumbs down) for an image match."""
     conn = _get_conn(request)
+    if get_image_by_id(conn, payload.image_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "IMAGE_NOT_FOUND", "message": f"Image {payload.image_id} not found"}},
+        )
     try:
         with conn:
             record_feedback(conn, payload.query, payload.image_id, payload.rating)
@@ -82,16 +90,12 @@ async def export_feedback(
 ) -> FeedbackExportResponse:
     """Exports all positive relevance feedback directly into ground-truth eval queries."""
     conn = _get_conn(request)
-    default_path = Path("eval/queries.json")
-    if not default_path.parent.exists():
-        default_path = Path(__file__).resolve().parent.parent.parent / "eval" / "queries.json"
-
     try:
         with conn:
-            count = export_feedback_to_eval_set(conn, default_path)
+            count = export_feedback_to_eval_set(conn, EVAL_QUERIES_PATH)
         return FeedbackExportResponse(
             exported_queries=count,
-            file_path=str(default_path),
+            file_path=str(EVAL_QUERIES_PATH),
         )
     except Exception as exc:
         logger.error(f"Failed to export feedback: {exc}")

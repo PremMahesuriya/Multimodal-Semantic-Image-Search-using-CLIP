@@ -29,6 +29,11 @@ class SearchResultItem(BaseModel):
     folder: str | None = None
 
 
+class FolderInfo(BaseModel):
+    name: str
+    count: int
+
+
 class SearchResponse(BaseModel):
     query: str
     model_id: str

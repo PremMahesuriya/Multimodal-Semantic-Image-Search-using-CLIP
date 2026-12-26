@@ -1,7 +1,6 @@
 import argparse
 import hashlib
 import logging
-import mimetypes
 from pathlib import Path
 import sqlite3
 import threading
@@ -14,6 +13,7 @@ from app.config import settings
 from app.db import (
     get_all_active_images,
     get_connection,
+    get_vector_for_image,
     has_embedding,
     init_db,
     insert_embedding,
@@ -28,7 +28,16 @@ from app.thumbs import decode_image_safe, generate_thumbnail
 
 logger = logging.getLogger("clip_search.ingest")
 
-SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+# Explicit map: mimetypes.guess_type() does not know WebP/HEIC on every platform.
+MIME_BY_EXTENSION = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+}
+SUPPORTED_EXTENSIONS = set(MIME_BY_EXTENSION)
 
 
 def compute_sha256(file_path: Path, chunk_size: int = 65536) -> str:
@@ -104,8 +113,17 @@ class IngestService:
 
 
     def ingest_folder(self, target_dir: Path | None = None) -> dict[str, int]:
-        """Recursively scans and ingests images from target_dir (default: library_dir)."""
+        """Recursively scans and ingests images from target_dir (default: library_dir).
+
+        target_dir must be inside library_dir: paths are stored relative to the library, so
+        originals anywhere else could be indexed but never opened.
+        """
         scan_dir = (target_dir or self.library_dir).resolve()
+        if not scan_dir.is_relative_to(self.library_dir):
+            raise ValueError(
+                f"'{scan_dir}' is outside the image library '{self.library_dir}'. "
+                "Set LIBRARY_DIR in .env to your image folder, or copy the images into the library."
+            )
         logger.info(f"Starting ingestion on directory: {scan_dir}")
 
         start_time = time.perf_counter()
@@ -121,6 +139,7 @@ class IngestService:
                 image_files.append(path)
 
         total = len(image_files)
+        self._progress["total"] = total
         logger.info(f"Found {total} supported image files to inspect.")
 
         # Batch buffer for encoding
@@ -132,16 +151,12 @@ class IngestService:
         for file_path in image_files:
             scanned += 1
             self._progress["scanned"] = scanned
-            try:
-                rel_path = file_path.relative_to(self.library_dir).as_posix()
-            except ValueError:
-                rel_path = file_path.relative_to(scan_dir).as_posix()
+            rel_path = file_path.relative_to(self.library_dir).as_posix()
 
             try:
                 content_hash = compute_sha256(file_path)
                 stat = file_path.stat()
-                mime, _ = mimetypes.guess_type(file_path)
-                mime = mime or "application/octet-stream"
+                mime = MIME_BY_EXTENSION[file_path.suffix.lower()]
 
                 # Insert or update image record
                 with self.conn:
@@ -161,6 +176,7 @@ class IngestService:
 
                 # Check if already embedded for the active model
                 if has_embedding(self.conn, image_id, self.embedder.model_id):
+                    self._restore_to_index(image_id)
                     skipped += 1
                     self._progress["skipped"] = skipped
                     continue
@@ -189,9 +205,11 @@ class IngestService:
                 })
 
                 if len(pending_images) >= self.batch_size:
-                    self._flush_batch(pending_images, pending_records)
-                    embedded += len(pending_records)
+                    flushed = self._flush_batch(pending_images, pending_records)
+                    embedded += flushed
+                    failed += len(pending_records) - flushed
                     self._progress["embedded"] = embedded
+                    self._progress["failed"] = failed
                     pending_images.clear()
                     pending_records.clear()
                     if (embedded + skipped) % 256 == 0 or (embedded + skipped) >= total:
@@ -206,9 +224,11 @@ class IngestService:
 
         # Flush any remaining items
         if pending_images:
-            self._flush_batch(pending_images, pending_records)
-            embedded += len(pending_records)
+            flushed = self._flush_batch(pending_images, pending_records)
+            embedded += flushed
+            failed += len(pending_records) - flushed
             self._progress["embedded"] = embedded
+            self._progress["failed"] = failed
             pending_images.clear()
             pending_records.clear()
 
@@ -250,8 +270,40 @@ class IngestService:
         }
 
 
-    def _flush_batch(self, images: list[Image.Image], records: list[dict[str, Any]]) -> None:
-        """Encodes a batch of images and saves vectors to SQLite and VectorIndex."""
+    def _restore_to_index(self, image_id: int) -> None:
+        """Re-adds an already embedded image to the live index, e.g. when a deleted file comes back."""
+        if self.index is None or self.index.get_vector(image_id) is not None:
+            return
+        stored = get_vector_for_image(self.conn, image_id, self.embedder.model_id)
+        if stored is not None:
+            vector, _ = stored
+            self.index.add(np.array([image_id], dtype=np.int64), vector.reshape(1, -1))
+
+    def _flush_batch(self, images: list[Image.Image], records: list[dict[str, Any]]) -> int:
+        """Embeds and saves a batch, returning how many images succeeded.
+
+        If the batch fails, images are retried one by one so a single bad file is logged
+        and skipped instead of blocking every other image.
+        """
+        try:
+            self._embed_and_store(images, records)
+            return len(records)
+        except Exception as batch_error:
+            logger.warning(f"Batch of {len(records)} failed ({batch_error}). Retrying one by one...")
+
+        succeeded = 0
+        for image, record in zip(images, records, strict=True):
+            try:
+                self._embed_and_store([image], [record])
+                succeeded += 1
+            except Exception as e:
+                logger.error(f"Error embedding {record['rel_path']}: {e}")
+                with self.conn:
+                    log_ingest_error(self.conn, record["rel_path"], str(e))
+        return succeeded
+
+    def _embed_and_store(self, images: list[Image.Image], records: list[dict[str, Any]]) -> None:
+        """Encodes images and saves vectors to SQLite and VectorIndex."""
         vectors = self.embedder.encode_images(images)  # shape (N, dim)
         dim = self.embedder.dim
         image_ids = np.array([rec["image_id"] for rec in records], dtype=np.int64)
@@ -273,11 +325,22 @@ class IngestService:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest image folder for Semantic Image Search")
-    parser.add_argument("--path", type=str, default=None, help="Path to image directory (default: LIBRARY_DIR)")
+    parser.add_argument("--path", type=str, default=None, help="Folder to scan, inside LIBRARY_DIR (default: LIBRARY_DIR)")
     parser.add_argument("--batch-size", type=int, default=settings.BATCH_SIZE, help="Batch size for embedding")
     args = parser.parse_args()
 
     logging.basicConfig(level=settings.LOG_LEVEL, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+    target = Path(args.path) if args.path else settings.LIBRARY_DIR
+    if not args.path:
+        target.mkdir(parents=True, exist_ok=True)
+    if not target.is_dir():
+        parser.error(f"Folder not found: {target}")
+    if not target.resolve().is_relative_to(settings.LIBRARY_DIR.resolve()):
+        parser.error(
+            f"{target} is outside LIBRARY_DIR ({settings.LIBRARY_DIR.resolve()}). "
+            "Set LIBRARY_DIR in .env to your image folder and run again without --path."
+        )
 
     init_db(settings.db_path)
     conn = get_connection(settings.db_path)
@@ -296,8 +359,6 @@ def main() -> None:
         batch_size=args.batch_size,
     )
 
-    target = Path(args.path) if args.path else settings.LIBRARY_DIR
-    target.mkdir(parents=True, exist_ok=True)
     ingest_svc.ingest_folder(target)
 
 

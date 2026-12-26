@@ -1,3 +1,4 @@
+from collections import Counter
 import logging
 from pathlib import Path
 import sqlite3
@@ -6,10 +7,10 @@ from typing import Any
 import numpy as np
 
 from app.config import settings
-from app.db import get_image_by_id, get_images_by_ids, get_vector_for_image, search_ocr_fts
+from app.db import get_active_filter_metadata, get_image_by_id, get_images_by_ids, get_vector_for_image, search_ocr_fts
 from app.embedding import Embedder
 from app.index import VectorIndex
-from app.schemas import SearchResponse, SearchResultItem
+from app.schemas import FolderInfo, SearchResponse, SearchResultItem
 
 
 logger = logging.getLogger("clip_search.search")
@@ -79,6 +80,46 @@ class SearchService:
 
         return True
 
+    def list_folders(self) -> list[FolderInfo]:
+        """Top-level collections with their image counts, largest first."""
+        counts = Counter(
+            self._extract_folder(meta["path"]) for meta in get_active_filter_metadata(self.conn)
+        )
+        return [FolderInfo(name=name, count=count) for name, count in counts.most_common()]
+
+    def _allowed_ids(
+        self,
+        folder: str | None,
+        orientation: str | None,
+        min_width: int | None,
+        min_height: int | None,
+    ) -> np.ndarray | None:
+        """IDs of active images passing the filters, or None when no filter is set."""
+        if not (folder or orientation or min_width or min_height):
+            return None
+        return np.array(
+            [
+                meta["id"]
+                for meta in get_active_filter_metadata(self.conn)
+                if self._matches_filters(meta, folder, orientation, min_width, min_height)
+            ],
+            dtype=np.int64,
+        )
+
+    def _vector_search(
+        self, qvec: np.ndarray, limit: int, allowed: np.ndarray | None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Top matches among allowed images.
+
+        Filters are applied before truncating: filtering only the global top results would
+        return few or no images for small folders even when good matches exist.
+        """
+        if allowed is None:
+            return self.index.search(qvec, k=limit)
+        ids, scores = self.index.search(qvec, k=max(1, len(self.index)))
+        mask = np.isin(ids, allowed)
+        return ids[mask][:limit], scores[mask][:limit]
+
     def search(
         self,
         query: str,
@@ -95,12 +136,20 @@ class SearchService:
             query_vector = self.embedder.encode_query(query)
         else:
             query_vector = self.embedder.encode_text([query])[0]
-        clip_ids, clip_scores = self.index.search(query_vector, k=max(k * 4, 100))
+        candidate_limit = max(k * 4, 100)
+        allowed = self._allowed_ids(folder, orientation, min_width, min_height)
+        clip_ids, clip_scores = self._vector_search(query_vector, candidate_limit, allowed)
         clip_rank_map = {int(img_id): rank for rank, img_id in enumerate(clip_ids, start=1)}
         clip_score_map = {int(img_id): float(sc) for img_id, sc in zip(clip_ids, clip_scores, strict=False)}
 
         # 2. Exact keyword search with OCR FTS5
-        ocr_results = search_ocr_fts(self.conn, query, limit=max(k * 4, 100))
+        if allowed is None:
+            ocr_results = search_ocr_fts(self.conn, query, limit=candidate_limit)
+        else:
+            allowed_set = set(allowed.tolist())
+            ocr_results = [
+                hit for hit in search_ocr_fts(self.conn, query, limit=-1) if hit[0] in allowed_set
+            ][:candidate_limit]
         ocr_rank_map = {img_id: rank for rank, (img_id, _) in enumerate(ocr_results, start=1)}
 
         # 3. Fuse rankings using Reciprocal Rank Fusion (RRF)
@@ -159,7 +208,7 @@ class SearchService:
         # Sort by fused score descending
         fused_scores.sort(key=lambda x: x[1], reverse=True)
 
-        # Inspect top candidates and apply metadata filters
+        # Load metadata for the top candidates
         candidate_batch = fused_scores[:max(k * 5, 200)]
         id_list = [item[0] for item in candidate_batch]
         metadata_map = get_images_by_ids(self.conn, id_list)
@@ -171,9 +220,6 @@ class SearchService:
                 continue
 
             if settings.SCORE_THRESHOLD is not None and display_score < settings.SCORE_THRESHOLD:
-                continue
-
-            if not self._matches_filters(meta, folder, orientation, min_width, min_height):
                 continue
 
             results.append(
@@ -220,8 +266,8 @@ class SearchService:
                 raise FileNotFoundError(f"Image {image_id} not found in index for active model")
             qvec, _ = res
 
-        search_k = min(len(self.index), max(k * 4, 100))
-        ids, scores = self.index.search(qvec, k=search_k)
+        allowed = self._allowed_ids(folder, orientation, min_width, min_height)
+        ids, scores = self._vector_search(qvec, max(k * 4, 100), allowed)
 
         # Exclude the query image itself
         valid_mask = ids != image_id
@@ -243,9 +289,6 @@ class SearchService:
                 continue
 
             if settings.SCORE_THRESHOLD is not None and float(score) < settings.SCORE_THRESHOLD:
-                continue
-
-            if not self._matches_filters(meta, folder, orientation, min_width, min_height):
                 continue
 
             results.append(
@@ -284,9 +327,6 @@ class SearchService:
     ) -> list[int]:
         """Maximal Marginal Relevance (MMR) for result diversity and near-duplicate suppression."""
         n_candidates = len(candidate_ids)
-        if n_candidates <= top_k:
-            return list(range(n_candidates))
-
         candidate_vectors = [self.index.get_vector(int(cid)) for cid in candidate_ids]
         candidate_matrix = np.array([
             cv if cv is not None else np.zeros_like(qvec)

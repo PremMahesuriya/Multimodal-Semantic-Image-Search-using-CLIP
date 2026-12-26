@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from typing import BinaryIO
 from PIL import Image, ImageFile, ImageOps
 
 logger = logging.getLogger("clip_search.thumbs")
@@ -15,7 +16,7 @@ except ImportError:
 
 
 
-def decode_image_safe(image_path: Path) -> Image.Image:
+def decode_image_safe(image_path: Path | BinaryIO) -> Image.Image:
     """Decodes an image, applies EXIF transposition, and normalizes to RGB.
 
     Handles transparency (RGBA, LA, P with transparency) by compositing over white.
@@ -44,13 +45,12 @@ def generate_thumbnail(
 ) -> tuple[int, int]:
     """Generates a JPEG thumbnail with max edge bounded by max_edge.
 
-    Returns the (original_width, original_height) of the image.
+    Returns the full-resolution (width, height) as displayed, i.e. after EXIF rotation,
+    so portrait phone photos are not recorded as landscape.
     """
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(image_path) as raw_img:
-        orig_width, orig_height = raw_img.size
-
     rgb_img = decode_image_safe(image_path)
+    orig_width, orig_height = rgb_img.size
     rgb_img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
     rgb_img.save(output_path, "JPEG", quality=quality, optimize=True)
 

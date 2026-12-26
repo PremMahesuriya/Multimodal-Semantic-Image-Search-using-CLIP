@@ -1,9 +1,12 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 import numpy as np
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
 from app.db import get_connection, init_db, load_vectors_for_model
@@ -78,6 +81,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     conn.close()
 
 
+async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Returns errors as {"error": {"code", "message"}}, the documented shape the frontend reads."""
+    if isinstance(exc.detail, dict) and "error" in exc.detail:
+        body = exc.detail
+    else:
+        body = {"error": {"code": f"HTTP_{exc.status_code}", "message": str(exc.detail)}}
+    return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
+
+
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    message = "; ".join(f"{err['loc'][-1]}: {err['msg']}" for err in exc.errors())
+    return JSONResponse({"error": {"code": "VALIDATION_ERROR", "message": message}}, status_code=422)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Semantic Image Search API",
@@ -88,11 +105,13 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-        allow_origin_regex=r"https?://.*",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
 
     app.include_router(health.router)
     app.include_router(search.router)

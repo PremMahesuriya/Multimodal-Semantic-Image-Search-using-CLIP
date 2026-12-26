@@ -36,8 +36,11 @@ def test_client_and_db(tmp_path: Path):
     return client, conn, img_id, tmp_path
 
 
-def test_feedback_submit_get_and_export(test_client_and_db):
+def test_feedback_submit_get_and_export(test_client_and_db, monkeypatch):
     client, conn, img_id, tmp_path = test_client_and_db
+    # Export to a temporary file, never into the real ground truth in eval/queries.json
+    export_path = tmp_path / "queries.json"
+    monkeypatch.setattr("app.routes.feedback.EVAL_QUERIES_PATH", export_path)
 
     # 1. Submit positive feedback
     resp = client.post(
@@ -70,4 +73,18 @@ def test_feedback_submit_get_and_export(test_client_and_db):
     assert export_resp.status_code == 200
     export_data = export_resp.json()
     assert export_data["status"] == "ok"
-    assert export_data["exported_queries"] >= 1
+    assert export_data["exported_queries"] == 1
+    assert json.loads(export_path.read_text(encoding="utf-8")) == [
+        {"query": "red sports car", "relevant": ["photos/test.jpg"]}
+    ]
+
+    # 5. Rating 0 removes the feedback instead of storing an empty rating
+    client.post("/api/feedback", json={"query": "red sports car", "image_id": img_id, "rating": 0})
+    assert client.get("/api/feedback/stats").json()["total"] == 0
+
+
+def test_feedback_unknown_image_is_404(test_client_and_db):
+    client, *_ = test_client_and_db
+    resp = client.post("/api/feedback", json={"query": "cat", "image_id": 99999, "rating": 1})
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "IMAGE_NOT_FOUND"

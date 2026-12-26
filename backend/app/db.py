@@ -230,6 +230,12 @@ def get_all_active_images(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in cursor.fetchall()]
 
 
+def get_active_filter_metadata(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Retrieves just the columns needed to evaluate metadata filters for every active image."""
+    cursor = conn.execute("SELECT id, path, width, height FROM images WHERE status = 'active'")
+    return [dict(row) for row in cursor.fetchall()]
+
+
 def mark_images_missing(conn: sqlite3.Connection, image_ids: list[int]) -> None:
     """Marks specified images as 'missing'."""
     if not image_ids:
@@ -288,6 +294,17 @@ COMMON_STOP_WORDS = {
 }
 
 
+# Joined with images so files deleted from disk (status 'missing') never match.
+OCR_SEARCH_SQL = """
+    SELECT f.image_id AS image_id, bm25(images_fts) AS rank
+    FROM images_fts f
+    JOIN images i ON i.id = f.image_id
+    WHERE images_fts MATCH ? AND i.status = 'active'
+    ORDER BY rank ASC
+    LIMIT ?
+"""
+
+
 def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> list[tuple[int, float]]:
     """Performs FTS5 BM25 search over extracted text with stopword filtering.
 
@@ -305,16 +322,7 @@ def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> lis
     if len(tokens) >= 2:
         and_expr = " AND ".join(f'"{t}"*' for t in tokens)
         try:
-            cursor = conn.execute(
-                """
-                SELECT image_id, bm25(images_fts) as rank
-                FROM images_fts
-                WHERE images_fts MATCH ?
-                ORDER BY rank ASC
-                LIMIT ?
-                """,
-                (and_expr, limit),
-            )
+            cursor = conn.execute(OCR_SEARCH_SQL, (and_expr, limit))
             rows = cursor.fetchall()
             if rows:
                 return [(int(row["image_id"]), float(row["rank"])) for row in rows]
@@ -325,24 +333,21 @@ def search_ocr_fts(conn: sqlite3.Connection, query: str, limit: int = 50) -> lis
     fts_expr = " OR ".join(f'"{t}"*' for t in tokens)
 
     try:
-        cursor = conn.execute(
-            """
-            SELECT image_id, bm25(images_fts) as rank
-            FROM images_fts
-            WHERE images_fts MATCH ?
-            ORDER BY rank ASC
-            LIMIT ?
-            """,
-            (fts_expr, limit),
-        )
+        cursor = conn.execute(OCR_SEARCH_SQL, (fts_expr, limit))
         return [(int(row["image_id"]), float(row["rank"])) for row in cursor.fetchall()]
     except sqlite3.OperationalError:
         return []
 
 
 def record_feedback(conn: sqlite3.Connection, query: str, image_id: int, rating: int) -> None:
-    """Inserts or updates relevance feedback (+1 for relevant, -1 for not relevant)."""
+    """Inserts or updates relevance feedback (+1 relevant, -1 not relevant, 0 removes the rating)."""
     normalized_query = query.strip()
+    if rating == 0:
+        conn.execute(
+            "DELETE FROM eval_feedback WHERE query = ? AND image_id = ?",
+            (normalized_query, image_id),
+        )
+        return
     conn.execute(
         """
         INSERT INTO eval_feedback (query, image_id, rating, created_at)
