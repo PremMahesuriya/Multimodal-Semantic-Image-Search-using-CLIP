@@ -70,3 +70,13 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Report, slides and poster (kept on this computer only)
+docs/*.pptx
+docs/*.docx
+docs/*.pdf
+docs/Seminar_Report_*.md
+docs/build_presentation.py
+docs/build_seminar_docx.py
+docs/update_and_export.ps1
+docs/verify_pdf_body.py

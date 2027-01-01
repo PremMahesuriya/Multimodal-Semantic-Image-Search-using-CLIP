@@ -198,7 +198,7 @@ Back-to-back searches keep the GPU awake. With pauses between searches, as in no
 
 ## 📱 Repository Link & QR Code
 
-Access the full project source code, documentation, and academic presentation:
+Access the full project source code and documentation:
 
 <p align="center">
   <img src="docs/github_repo_qr.png" alt="GitHub Repository QR Code" width="180" />
